@@ -2,6 +2,7 @@
 #include<mma.h>
 #include<cuda.h>
 #include<cuda_runtime.h>
+#include<cstdint>
 
 using namespace nvcuda;
 
@@ -1035,6 +1036,70 @@ extern "C" {
     __global__ void forward_linear_batch_double(const double *input, const double *units, const double *bias, double *output,
                                          const size_t input_len, const size_t output_len, const size_t batch_size) {
         forward_linear_batch(input,units,bias,output,input_len,output_len,batch_size);
+    }
+
+    __global__ void forward_linear_batch_int8(const int8_t *input, const int8_t *units, const int8_t *bias, int8_t *output,
+                                         const size_t input_len, const size_t output_len, const size_t batch_size,
+                                         const size_t shift) {
+        __shared__ __align__(16) int8_t sdata_a[TILE_SIZE_2D];
+        __shared__ __align__(16) int8_t sdata_b[TILE_SIZE_2D];
+        __shared__ __align__(16) int32_t sdata_c[TILE_SIZE_2D];
+
+        wmma::fragment<wmma::matrix_a, TILE_SIZE, TILE_SIZE, TILE_SIZE, int8_t, wmma::row_major> a_frag;
+        wmma::fragment<wmma::matrix_b, TILE_SIZE, TILE_SIZE, TILE_SIZE, int8_t, wmma::row_major> b_frag;
+        wmma::fragment<wmma::accumulator, TILE_SIZE, TILE_SIZE, TILE_SIZE, int32_t> c_frag;
+
+        size_t tx = threadIdx.x;
+        size_t ty = threadIdx.y;
+        size_t bx = blockIdx.x * TILE_SIZE;
+        size_t by = blockIdx.y * TILE_SIZE;
+
+        wmma::fill_fragment(c_frag, (int32_t)0);
+
+        __syncthreads();
+
+        for (int k = 0; k <= input_len; k += TILE_SIZE) {
+            if (k + ty < input_len && bx + tx < batch_size) {
+                sdata_a[tx * TILE_SIZE + ty] = input[calc_index(bx+tx,k+ty,input_len)];
+            } else if (k + ty == input_len && bx + tx < batch_size) {
+                sdata_a[tx * TILE_SIZE + ty] = 1;
+            } else {
+                sdata_a[tx * TILE_SIZE + ty] = 0;
+            }
+
+            if (k + ty < input_len && by + tx < output_len) {
+                sdata_b[ty * TILE_SIZE + tx] = units[calc_index(k+ty,by+tx,output_len)];
+            } else if (k + ty == input_len && by + tx < output_len) {
+                sdata_b[ty * TILE_SIZE + tx] = bias[by + tx];
+            } else {
+                sdata_b[ty * TILE_SIZE + tx] = 0;
+            }
+
+            __syncthreads();
+
+            wmma::load_matrix_sync(a_frag, sdata_a, TILE_SIZE);
+            wmma::load_matrix_sync(b_frag, sdata_b, TILE_SIZE);
+
+            wmma::mma_sync(c_frag, a_frag, b_frag, c_frag);
+
+            __syncthreads();
+        }
+
+        wmma::store_matrix_sync(sdata_c, c_frag, TILE_SIZE, wmma::mem_row_major);
+
+        __syncthreads();
+
+        const int sh = shift > 31u ? 31 : (int)shift;
+
+        if (ty + by < output_len && tx + bx < batch_size) {
+            int32_t acc = sdata_c[tx * TILE_SIZE + ty] >> sh;
+            if (acc > 127) {
+                acc = 127;
+            } else if (acc < -128) {
+                acc = -128;
+            }
+            output[calc_index(tx+bx,ty+by,output_len)] = (int8_t)acc;
+        }
     }
 
     __global__ void backward_linear_batch_float(const float *loss, const float *units, float *output,

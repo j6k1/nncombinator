@@ -29,12 +29,14 @@ fn main() {
 	let out_dir = env::var("OUT_DIR").unwrap();
 
 	if cfg!(target_os = "windows") {
-		Command::new("nvcc")
+		let output = Command::new("nvcc")
 			.args(&["-O3",
 				"--prec-div=true",
 				"--fmad=true",
 				"-cudart=shared",
-				"-arch=sm_70",
+				// Integer WMMA requires sm_72+; native SASS for Ampere/Ada plus PTX to cover future architectures
+				"-gencode", "arch=compute_80,code=[sm_80]",
+				"-gencode", "arch=compute_89,code=[sm_89,compute_89]",
 				"src/kernel.cu",
 				// Output static library (.lib)
 				"-lib",
@@ -46,8 +48,17 @@ fn main() {
 				"-o",
 			])
 			.arg(&format!("{}/kernel.lib", &out_dir))
-			.status()
-			.unwrap();
+			.output()
+			.expect("failed to execute nvcc; is the CUDA toolkit installed and on PATH?");
+
+		if !output.status.success() {
+			panic!(
+				"nvcc failed with exit status {}\n--- stdout ---\n{}\n--- stderr ---\n{}",
+				output.status.code().unwrap_or(-1),
+				String::from_utf8_lossy(&output.stdout),
+				String::from_utf8_lossy(&output.stderr)
+			);
+		}
 	} else {
 		cc::Build::new()
 			.cuda(true)

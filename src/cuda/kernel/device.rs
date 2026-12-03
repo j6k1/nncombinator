@@ -16,6 +16,7 @@ extern "C" {
     fn reduce_linear_batch_double(input: *const f64, output: *mut f64, nlen: c_int, batch_size: c_int);
     fn forward_linear_batch_float(input: *const f32, units: *const f32, bias: *const f32, output: *mut f32, input_len: size_t, output_len: size_t, batch_size: size_t);
     fn forward_linear_batch_double(input: *const f64, units: *const f64, bias: *const f64, output: *mut f64, input_len: size_t, output_len: size_t, batch_size: size_t);
+    fn forward_linear_batch_int8(input: *const i8, units: *const i8, bias: *const i8, output: *mut i8, input_len: size_t, output_len: size_t, batch_size: size_t, shift: size_t);
     fn backward_linear_batch_float(loss: *const f32, units: *const f32, output: *mut f32, input_len: size_t, output_len: size_t, batch_size: size_t);
     fn backward_linear_batch_double(loss: *const f64, units: *const f64, output: *mut f64, input_len: size_t, output_len: size_t, batch_size: size_t);
     fn linear_gradient_batch_float(loss: *const f32, input: *const f32, output: *mut f32, input_len: size_t, output_len: size_t, units_size: size_t, batch_size: size_t);
@@ -615,6 +616,197 @@ impl<'a,A,const NI:usize,const NO:usize> Kernel for ForwardLinear<'a,f64,A,NI,NO
             grid_dim: dim3 { x: 1, y: (NO + 15) as c_uint / 16, z: 1 },
             block_dim: dim3 { x: 16, y: 16, z: 1 },
             shared_memory_size: 2 * 256 * mem::size_of::<f32>() / 2 + 256 * mem::size_of::<f32>(),
+        }
+    }
+}
+/// Defines the list that is passed to the cuda kernel function
+/// as arguments for the mini-batch quantized computation with int8 inputs and outputs
+/// of forward propagation of linear layers. The i32 accumulator of each output element
+/// is right-shifted by `shift` bits and saturated into [-128, 127] before it is written back as int8.
+pub struct ForwardQuantizedLinearBatchArgs<'a,T,A,const NI:usize,const NO:usize>
+    where T: Debug + Default + Clone + Copy + Send + Sync + 'static,
+          A: CudaAllocator + 'static {
+    input: CudaConstPtr<'a,CudaVecView<'a,T,CudaTensor1dPtrView<'a,T,NI>>>,
+    units: CudaConstPtr<'a,CudaTensor2dPtr<T,A,NI,NO>>,
+    bias: CudaConstPtr<'a,CudaTensor1dPtr<T,A,NO>>,
+    pub output: CudaVec<T,CudaTensor1dPtr<T,A,NO>,A>,
+    input_len: usize,
+    output_len: usize,
+    batch_size: usize,
+    shift: usize
+}
+/// Create an instance of an object representing the argument list during
+/// the quantized forward propagation calculation of a mini-batch of linear layers.
+impl<'a,T,A,const NI:usize,const NO:usize> ForwardQuantizedLinearBatchArgs<'a,T,A,NI,NO>
+    where T: Debug + Default + Clone + Copy + Send + Sync + 'static,
+          A: CudaAllocator + 'static {
+    /// Create a ForwardQuantizedLinearBatchArgs instance
+    /// # Arguments
+    /// * `input` - input (int8 quantized values)
+    /// * `units` - weight (int8 quantized values)
+    /// * `bias` - bias (int8 quantized values)
+    /// * `output` - output
+    /// * `batch_len` - batch_count
+    /// * `shift` - number of bits the i32 accumulator is right-shifted by before saturation to int8
+    pub fn new(input: &'a CudaVecView<'a,T,CudaTensor1dPtrView<'a,T,NI>>,
+               units: &'a CudaTensor2dPtr<T,A,NI,NO>,
+               bias: &'a CudaTensor1dPtr<T,A,NO>,
+               output:CudaVec<T,CudaTensor1dPtr<T,A,NO>,A>, batch_size: usize, shift: usize) -> ForwardQuantizedLinearBatchArgs<'a,T,A,NI,NO> {
+        ForwardQuantizedLinearBatchArgs {
+            input: CudaConstPtr::new(input),
+            units: CudaConstPtr::new(units),
+            bias: CudaConstPtr::new(bias),
+            output: output,
+            input_len: NI,
+            output_len: NO,
+            batch_size: batch_size,
+            shift: shift
+        }
+    }
+}
+impl<'a,T,A,const NI:usize,const NO:usize> KernelArgs for ForwardQuantizedLinearBatchArgs<'a,T,A,NI,NO>
+    where T: Debug + Default + Clone + Copy + Send + Sync + 'static,
+          A: CudaAllocator + 'static {
+    fn as_vec(&mut self) -> Vec<&mut dyn AsKernelPtr> {
+        vec![
+            &mut self.input,
+            &mut self.units,
+            &mut self.bias,
+            &mut self.output,
+            &mut self.input_len,
+            &mut self.output_len,
+            &mut self.batch_size,
+            &mut self.shift
+        ]
+    }
+}
+/// Implementation of quantized forward propagation calculations for mini-batches of linear layers
+pub struct ForwardQuantizedLinearBatch<'a,T,A,const NI:usize,const NO:usize>
+    where T: Debug + Default + Clone + Copy + Send + Sync + 'static,
+          A: CudaAllocator + 'static {
+    t:PhantomData<T>,
+    ni:PhantomData<[();NI]>,
+    no:PhantomData<[();NO]>,
+    a:PhantomData<A>,
+    l:PhantomData<&'a ()>
+}
+impl<'a,T,A,const NI:usize,const NO:usize> ForwardQuantizedLinearBatch<'a,T,A,NI,NO,>
+    where T: Debug + Default + Clone + Copy + Send + Sync + 'static,
+          A: CudaAllocator + 'static {
+    /// Create a ForwardQuantizedLinearBatch instance
+    pub fn new() -> ForwardQuantizedLinearBatch<'a,T,A,NI,NO> {
+        ForwardQuantizedLinearBatch {
+            t: PhantomData::<T>,
+            ni:PhantomData::<[();NI]>,
+            no:PhantomData::<[();NO]>,
+            a: PhantomData::<A>,
+            l: PhantomData::<&'a ()>
+        }
+    }
+}
+impl<'a,A,const NI:usize,const NO:usize> Kernel for ForwardQuantizedLinearBatch<'a,i8,A,NI,NO> where A: CudaAllocator + 'static {
+    const FUNC_PTR: *const c_void = forward_linear_batch_int8 as *const c_void;
+    type Args = ForwardQuantizedLinearBatchArgs<'a,i8,A,NI,NO>;
+
+    fn launch_config(&self, args: &Self::Args) -> KernelLaunchConfig {
+        KernelLaunchConfig {
+            grid_dim: dim3 { x: (args.batch_size + 15) as c_uint / 16, y: (NO + 15) as c_uint / 16, z: 1 },
+            block_dim: dim3 { x: 16, y: 16, z: 1 },
+            shared_memory_size: 0, // the kernel uses statically declared __shared__ memory
+        }
+    }
+}
+/// Defines the list that is passed to the cuda kernel function as arguments for the computation
+/// of the quantized forward propagation of the linear layer with int8 inputs and outputs.
+pub struct ForwardQuantizedLinearArgs<'a,T,A,const NI:usize,const NO:usize>
+    where T: Debug + Default + Clone + Copy + Send + Sync + 'static,
+          A: CudaAllocator + 'static {
+    input: CudaConstPtr<'a,CudaTensor1dPtrView<'a,T,NI>>,
+    units: CudaConstPtr<'a,CudaTensor2dPtr<T,A,NI,NO>>,
+    bias: CudaConstPtr<'a,CudaTensor1dPtr<T,A,NO>>,
+    pub output: CudaTensor1dPtr<T,A,NO>,
+    input_len: usize,
+    output_len: usize,
+    batch_size: usize,
+    shift: usize
+}
+/// Create an instance of an object representing the argument list during
+/// the quantized forward propagation calculation of the linear layer.
+impl<'a,T,A,const NI:usize,const NO:usize> ForwardQuantizedLinearArgs<'a,T,A,NI,NO>
+    where T: Debug + Default + Clone + Copy + Send + Sync + 'static,
+          A: CudaAllocator + 'static {
+    /// Create a ForwardQuantizedLinearArgs instance
+    /// # Arguments
+    /// * `input` - input (int8 quantized values)
+    /// * `units` - weight (int8 quantized values)
+    /// * `bias` - bias.
+    /// * `output` - output
+    /// * `shift` - number of bits the i32 accumulator is right-shifted by before saturation to int8
+    pub fn new(input: &'a CudaTensor1dPtrView<'a,T,NI>,
+               units: &'a CudaTensor2dPtr<T,A,NI,NO>,
+               bias: &'a CudaTensor1dPtr<T,A,NO>,
+               output:CudaTensor1dPtr<T,A,NO>, shift: usize) -> ForwardQuantizedLinearArgs<'a,T,A,NI,NO> {
+        ForwardQuantizedLinearArgs {
+            input: CudaConstPtr::new(input),
+            units: CudaConstPtr::new(units),
+            bias: CudaConstPtr::new(bias),
+            output: output,
+            input_len: NI,
+            output_len: NO,
+            batch_size: 1,
+            shift: shift
+        }
+    }
+}
+impl<'a,T,A,const NI:usize,const NO:usize> KernelArgs for ForwardQuantizedLinearArgs<'a,T,A,NI,NO>
+    where T: Debug + Default + Clone + Copy + Send + Sync + 'static,
+          A: CudaAllocator + 'static {
+    fn as_vec(&mut self) -> Vec<&mut dyn AsKernelPtr> {
+        vec![
+            &mut self.input,
+            &mut self.units,
+            &mut self.bias,
+            &mut self.output,
+            &mut self.input_len,
+            &mut self.output_len,
+            &mut self.batch_size,
+            &mut self.shift
+        ]
+    }
+}
+/// Implementation of quantized forward propagation calculations for linear layers
+pub struct ForwardQuantizedLinear<'a,T,A,const NI:usize,const NO:usize>
+    where T: Debug + Default + Clone + Copy + Send + Sync + 'static,
+          A: CudaAllocator + 'static {
+    t:PhantomData<T>,
+    ni:PhantomData<[();NI]>,
+    no:PhantomData<[();NO]>,
+    a:PhantomData<A>,
+    l:PhantomData<&'a ()>
+}
+impl<'a,T,A,const NI:usize,const NO:usize> ForwardQuantizedLinear<'a,T,A,NI,NO>
+    where T: Debug + Default + Clone + Copy + Send + Sync + 'static,
+          A: CudaAllocator + 'static {
+    /// Create a ForwardQuantizedLinear instance
+    pub fn new() -> ForwardQuantizedLinear<'a,T,A,NI,NO> {
+        ForwardQuantizedLinear {
+            t: PhantomData::<T>,
+            ni:PhantomData::<[();NI]>,
+            no:PhantomData::<[();NO]>,
+            a: PhantomData::<A>,
+            l: PhantomData::<&'a ()>
+        }
+    }
+}
+impl<'a,A,const NI:usize,const NO:usize> Kernel for ForwardQuantizedLinear<'a,i8,A,NI,NO> where A: CudaAllocator + 'static {
+    const FUNC_PTR: *const c_void = forward_linear_batch_int8 as *const c_void;
+    type Args = ForwardQuantizedLinearArgs<'a,i8,A,NI,NO>;
+
+    fn launch_config(&self, _: &Self::Args) -> KernelLaunchConfig {
+        KernelLaunchConfig {
+            grid_dim: dim3 { x: 1, y: (NO + 15) as c_uint / 16, z: 1 },
+            block_dim: dim3 { x: 16, y: 16, z: 1 },
+            shared_memory_size: 0, // the kernel uses statically declared __shared__ memory
         }
     }
 }

@@ -1,1 +1,1 @@
-nvcc -O3 --prec-div=true --fmad=true -cudart=shared -arch=sm_70 src/kernel.cu -lib -ccbin cl.exe -Xcompiler -wd4819 -o kernel.lib
+nvcc -O3 --prec-div=true --fmad=true -cudart=shared -gencode arch=compute_80,code=[sm_80] -gencode arch=compute_89,code=[sm_89,compute_89] src/kernel.cu -lib -ccbin cl.exe -Xcompiler -wd4819 -o kernel.lib

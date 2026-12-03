@@ -1327,6 +1327,16 @@ impl<T,A,const N1:usize,const N2:usize> BatchDataType for CudaTensor2dPtr<T,A,N1
           A: CudaAllocator + 'static {
     type Type = CudaVec<T,CudaTensor2dPtr<T,A,N1,N2>,A>;
 }
+impl<T,A,const N1:usize,const N2:usize> InputTensorScalar for CudaTensor2dPtr<T,A,N1,N2>
+    where T: Debug + Default + Clone + Copy + Send + Sync + 'static,
+          A: CudaAllocator + 'static {
+    type Scalar = T;
+}
+impl<T,A,const N1:usize,const N2:usize> OutputTensorScalar for CudaTensor2dPtr<T,A,N1,N2>
+    where T: Debug + Default + Clone + Copy + Send + Sync + 'static,
+          A: CudaAllocator + 'static {
+    type Scalar = T;
+}
 impl<T,A,const N1:usize,const N2:usize> PointerElement for CudaTensor2dPtr<T,A,N1,N2>
     where T: Debug + Default + Clone + Copy + Send + Sync + 'static,
           A: CudaAllocator + 'static {

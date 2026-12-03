@@ -3,8 +3,10 @@
 #include<cuda.h>
 #include<cuda_runtime.h>
 #include<cstdint>
+#include<cooperative_groups.h>
 
 using namespace nvcuda;
+namespace cg = cooperative_groups;
 
 __device__ float _exp(float x) {
     return __expf(x);
@@ -900,6 +902,151 @@ __device__ void forward_diff_linear(const size_t *indexes, const T *input, const
     }
 }
 
+// ---- quantization support primitives -------------------------------------------------
+// Elementwise scaling / casting for the quantized pipeline, kept as separate operations so that
+// type conversion and scaling remain distinct steps (see crate::mapper::ScalingMapper).
+// Rounding is round-half-away-from-zero (roundf) with a symmetric clamp to +-lim, matching the
+// CPU reference in src/device/linear.rs. Division uses __fdiv_rn/__ddiv_rn so it stays IEEE
+// regardless of compiler flags; compound mul/add expressions use *_rn intrinsics to prevent fmad contraction.
+
+template<typename T>
+__device__ __forceinline__ T div_rn(T a, T b);
+
+template<>
+__device__ __forceinline__ float div_rn<float>(float a, float b) {
+    return __fdiv_rn(a,b);
+}
+
+template<>
+__device__ __forceinline__ double div_rn<double>(double a, double b) {
+    return __ddiv_rn(a,b);
+}
+
+/// Block reduce max. Assumes blockDim.x <= 1024 and all inputs non-negative (padding lanes use 0).
+static __device__ float block_reduce_max(float v) {
+    __shared__ float sred[32];
+    const int tid = threadIdx.x;
+    const int lane = tid & 31;
+    const int wid = tid >> 5;
+    const int warps = (blockDim.x + 31) >> 5;
+
+    for (int off = 16; off > 0; off >>= 1) {
+        v = fmaxf(v, __shfl_down_sync(0xffffffffu, v, off));
+    }
+    if (lane == 0) sred[wid] = v;
+    __syncthreads();
+
+    if (wid == 0) {
+        float w = (tid < warps) ? sred[tid] : 0.0f;
+        for (int off = 16; off > 0; off >>= 1) {
+            w = fmaxf(w, __shfl_down_sync(0xffffffffu, w, off));
+        }
+        if (lane == 0) sred[0] = w;
+    }
+    __syncthreads();
+
+    return sred[0];
+}
+
+template<typename T>
+__device__ void scale_matrix(const T *input, T *output, const size_t len, const T factor) {
+    for (size_t i = blockIdx.x * blockDim.x + threadIdx.x; i < len; i += gridDim.x * blockDim.x) {
+        output[i] = input[i] * factor;
+    }
+}
+
+template<typename T>
+__device__ void inverse_scale_matrix(const T *input, T *output, const size_t len, const T divisor) {
+    for (size_t i = blockIdx.x * blockDim.x + threadIdx.x; i < len; i += gridDim.x * blockDim.x) {
+        output[i] = div_rn(input[i], divisor);
+    }
+}
+
+template<typename Q>
+__device__ void cast_round_clamp_float_to_int(const float *input, Q *output, const size_t len, const float lim) {
+    for (size_t i = blockIdx.x * blockDim.x + threadIdx.x; i < len; i += gridDim.x * blockDim.x) {
+        const float q = roundf(input[i]);
+        output[i] = (Q)fminf(fmaxf(q, -lim), lim);
+    }
+}
+
+template<typename Q>
+__device__ void cast_int_to_float(const Q *input, float *output, const size_t len) {
+    for (size_t i = blockIdx.x * blockDim.x + threadIdx.x; i < len; i += gridDim.x * blockDim.x) {
+        output[i] = (float)input[i];
+    }
+}
+
+// One cooperative launch per layer quantization of the f32 -> int8 symmetric pipeline.
+// scratch is float[2]: bit-ordered atomicMax slots, zero on entry; the kernel zeroes them again on
+// exit so a persistent buffer keeps each subsequent quantization at exactly one launch.
+// stats_out receives [w_max, raw_next_input_max]; shift/scale/next_input_max stay host-side so they
+// match the CPU reference formula bit for bit. qunits keeps the row-major [ni][no] layout of units.
+template<typename Q>
+__device__ void quantize_layer(const float *units, const float *bias, Q *qunits, Q *qbias,
+                               float *scratch, float *stats_out,
+                               const size_t ni, const size_t no,
+                               const float input_max, const float lim) {
+    cg::grid_group grid = cg::this_grid();
+
+    int *sbits = reinterpret_cast<int*>(scratch);
+    const size_t total = ni * no;
+    const size_t stride = (size_t)gridDim.x * blockDim.x;
+
+    // phase 1: global |units| max. Values are non-negative so atomicMax on the raw bits is valid.
+    float local_max = 0.0f;
+    for (size_t i = blockIdx.x * blockDim.x + threadIdx.x; i < total; i += stride) {
+        const float a = fabsf(units[i]);
+        if (a > local_max) local_max = a;
+    }
+    local_max = block_reduce_max(local_max);
+    if (threadIdx.x == 0) atomicMax(sbits, __float_as_int(local_max));
+
+    grid.sync();
+
+    float w_max = __int_as_float(sbits[0]);
+    float scale = div_rn(w_max, lim);              // CPU reference: w_max / W::max_value() as f32
+    if (!(scale > 0.0f)) {                          // degenerate all-zero weights: keep output defined (CPU would yield NaN)
+        scale = 1.0f;
+    }
+
+    // phase 2: quantize units and bias with round-half-away + symmetric clamp to +-lim
+    for (size_t i = blockIdx.x * blockDim.x + threadIdx.x; i < total; i += stride) {
+        const float q = roundf(div_rn(units[i], scale));
+        qunits[i] = (Q)fminf(fmaxf(q, -lim), lim);
+    }
+    for (size_t o = blockIdx.x * blockDim.x + threadIdx.x; o < no; o += stride) {
+        const float q = roundf(div_rn(bias[o], scale));
+        qbias[o] = (Q)fminf(fmaxf(q, -lim), lim);
+    }
+
+    grid.sync();
+
+    // phase 3: raw_next_input_max = max_o( sum_k|qunits[k][o]| / sqrt(ni) * input_max + |qbias[o]| )
+    float local_cand = 0.0f;
+    const float sqrt_ni = sqrtf((float)ni);
+    for (size_t o = blockIdx.x * blockDim.x + threadIdx.x; o < no; o += stride) {
+        float acc = 0.0f;
+        for (size_t k = 0; k < ni; k++) {           // ascending fold, f32 accumulation, same as the CPU reference
+            acc += fabsf((float)qunits[k * no + o]);
+        }
+        const float cand = __fadd_rn(__fmul_rn(div_rn(acc, sqrt_ni), input_max), fabsf((float)qbias[o]));
+        if (cand > local_cand) local_cand = cand;
+    }
+    local_cand = block_reduce_max(local_cand);
+    if (threadIdx.x == 0) atomicMax(sbits + 1, __float_as_int(local_cand));
+
+    grid.sync();
+
+    // publish stats and self-reset the scratch so the next call is again a single launch
+    if (blockIdx.x == 0 && threadIdx.x == 0) {
+        stats_out[0] = __int_as_float(sbits[0]);
+        stats_out[1] = __int_as_float(sbits[1]);
+        sbits[0] = 0;
+        sbits[1] = 0;
+    }
+}
+
 extern "C" {
 	__global__ void sigmoid_forward_float(const float *input, float *output, const size_t units_len, const size_t batch_size) {
         sigmoid_forward(input,output,units_len,batch_size);
@@ -1230,5 +1377,53 @@ extern "C" {
 
     __global__ void forward_diff_linear_double(const size_t *indexes, const double *input, const double *units, double *output, const size_t output_size, const size_t diff_len) {
         forward_diff_linear(indexes,input,units,output,output_size,diff_len);
+    }
+
+    __global__ void scale_matrix_float(const float *input, float *output, const size_t len, const float factor) {
+        scale_matrix(input,output,len,factor);
+    }
+
+    __global__ void scale_matrix_double(const double *input, double *output, const size_t len, const double factor) {
+        scale_matrix(input,output,len,factor);
+    }
+
+    __global__ void inverse_scale_matrix_float(const float *input, float *output, const size_t len, const float divisor) {
+        inverse_scale_matrix(input,output,len,divisor);
+    }
+
+    __global__ void inverse_scale_matrix_double(const double *input, double *output, const size_t len, const double divisor) {
+        inverse_scale_matrix(input,output,len,divisor);
+    }
+
+    __global__ void quantizing_scalar_float_to_int8(const float *input, int8_t *output, const size_t len, const float lim) {
+        cast_round_clamp_float_to_int(input,output,len,lim);
+    }
+
+    __global__ void quantizing_scalar_float_to_int16(const float *input, int16_t *output, const size_t len, const float lim) {
+        cast_round_clamp_float_to_int(input,output,len,lim);
+    }
+
+    __global__ void dequantizing_scalar_int8_to_float(const int8_t *input, float *output, const size_t len) {
+        cast_int_to_float(input,output,len);
+    }
+
+    __global__ void dequantizing_scalar_int16_to_float(const int16_t *input, float *output, const size_t len) {
+        cast_int_to_float(input,output,len);
+    }
+
+    // Must be launched with cudaLaunchCooperativeKernel (see crate::cuda::CooperativeKernel).
+    __global__ void quantizing_linear_layer_float_to_int8(const float *units, const float *bias, int8_t *qunits, int8_t *qbias,
+                                                 float *scratch, float *stats_out,
+                                                 const size_t ni, const size_t no,
+                                                 const float input_max, const float lim) {
+        quantize_layer(units,bias,qunits,qbias,scratch,stats_out,ni,no,input_max,lim);
+    }
+
+    // Must be launched with cudaLaunchCooperativeKernel (see crate::cuda::CooperativeKernel).
+    __global__ void quantizing_linear_layer_float_to_int16(const float *units, const float *bias, int16_t *qunits, int16_t *qbias,
+                                                  float *scratch, float *stats_out,
+                                                  const size_t ni, const size_t no,
+                                                  const float input_max, const float lim) {
+        quantize_layer(units,bias,qunits,qbias,scratch,stats_out,ni,no,input_max,lim);
     }
 }

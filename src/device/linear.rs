@@ -19,9 +19,13 @@ use crate::cuda::{AsConstKernelPtr, AsCudaMutPtr, AsCudaPtr, AsCudaReadOnlyPtr, 
 #[cfg(feature = "cuda")]
 use crate::cuda::{DataTypeInfo, Kernel, MemoryMoveTo, WriteMemory};
 #[cfg(feature = "cuda")]
+use crate::cuda::CooperativeKernel;
+#[cfg(feature = "cuda")]
 use crate::cuda::allocator::CudaAllocator;
 #[cfg(feature = "cuda")]
-use crate::cuda::kernel::device::{AddBias, AddBiasArgs, AddBiasBatch, AddBiasBatchArgs, DiffLinearForward, DiffLinearForwardArgs, ForwardLinear, ForwardLinearArgs, LinearGradient, LinearGradientArgs, ReduceLinearBatch, ReduceLinearBatchArgs};
+use crate::cuda::kernel::device::{AddBias, AddBiasArgs, AddBiasBatch, AddBiasBatchArgs, DiffLinearForward, DiffLinearForwardArgs, ForwardLinear, ForwardLinearArgs, ForwardQuantizedLinear, ForwardQuantizedLinearArgs, ForwardQuantizedLinearBatch, ForwardQuantizedLinearBatchArgs, LinearGradient, LinearGradientArgs, ReduceLinearBatch, ReduceLinearBatchArgs};
+#[cfg(feature = "cuda")]
+use crate::cuda::kernel::quantization::{QuantizingLinearLayer, QuantizingLinearLayerArgs};
 #[cfg(feature = "cuda")]
 use crate::device::{DeviceGpu, DeviceAllocator};
 use crate::quantization::Quantizable;
@@ -1206,6 +1210,399 @@ impl<I,A,const NI: usize, const NO: usize> DeviceLinear<f64,CudaTensor2dPtr<f64,
     }
 }
 /// Trait that defines the implementation of various computational processes in the differentially applicable linear layer
+#[cfg(feature = "cuda")]
+impl<A,const NI: usize, const NO: usize> DeviceQuantizedLinearBase<f32,CudaTensor2dPtr<f32,A,NI,NO>,CudaTensor1dPtr<f32,A,NO>,NI,NO> for DeviceGpu<A>
+    where A: CudaAllocator + MemoryType + 'static,
+          CudaTensor1dPtr<f32,A,NO>: ReadMemory<f32> + WriteMemory<f32>,
+          CudaTensor2dPtr<f32,A,NI,NO>: ReadMemory<f32> + WriteMemory<f32>,
+          [();NI]: TensorSize,
+          [();NO]: TensorSize {
+    #[inline]
+    fn generalization_units(&self, units: &CudaTensor2dPtr<f32,A,NI,NO>) -> Result<Arr2<f32,NI,NO>, GeneralizationError> {
+        Ok(units.read_to_vec()?.try_into()?)
+    }
+
+    #[inline]
+    fn generalization_bias(&self, bias: &CudaTensor1dPtr<f32,A,NO>) -> Result<Arr<f32,NO>, GeneralizationError> {
+        Ok(bias.read_to_vec()?.try_into()?)
+    }
+
+    #[inline]
+    fn specialization_units(&self, units: Arr2<f32,NI,NO>) -> Result<CudaTensor2dPtr<f32,A,NI,NO>, SpecializationError> {
+        let mut u = CudaTensor2dPtr::new(self.get_allocator())?;
+
+        u.memcpy(units.as_raw_slice().as_ptr(),NI*NO)?;
+
+        Ok(u)
+    }
+
+    #[inline]
+    fn specialization_bias(&self, bias: Arr<f32,NO>) -> Result<CudaTensor1dPtr<f32,A,NO>, SpecializationError> {
+        let mut b = CudaTensor1dPtr::new(self.get_allocator())?;
+
+        b.memcpy(bias.as_raw_slice().as_ptr(),NO)?;
+
+        Ok(b)
+    }
+}
+
+#[cfg(feature = "cuda")]
+impl<I,A,const NI: usize, const NO: usize> DeviceQuantizedLinearEvaluation<i8,i8,CudaTensor2dPtr<i8,A,NI,NO>,CudaTensor1dPtr<i8,A,NO>,I,NI,NO> for DeviceGpu<A>
+    where I: BatchDataType + InputTensorSize<NI> + Debug + 'static,
+          A: CudaAllocator + MemoryType + 'static,
+          for<'z> CudaMutPtr<'z,i8,A>: WriteMemory<i8> + AsMutPtr<i8>,
+          CudaTensor1dPtr<i8,A,NO>: AsKernelPtr + ReadMemory<i8> + WriteMemory<i8>,
+          [();NI]: TensorSize,
+          [();NO]: TensorSize,
+          for<'a> I: CudaView<'a>,
+          for<'a> &'a I: AsCudaView<'a>,
+          for<'a> CudaTensor1dPtrView<'a,i8,NI>: MemorySize + AsConstKernelPtr + From<<&'a I as CudaView<'a>>::Type> {
+    type Output = CudaTensor1dPtr<i8,A,NO>;
+
+    /// The WMMA kernel saturates the shifted i32 accumulator into [-128, 127]. This is an
+    /// intentional divergence from the CPU reference `as` cast (which wraps): by construction
+    /// the computed shift keeps every output inside that range for a well-formed layer.
+    #[inline]
+    fn forward_linear<'a>(&self, shift: usize, bias:&CudaTensor1dPtr<i8,A,NO>, units:&CudaTensor2dPtr<i8,A,NI,NO>, input:&'a I)
+                          -> Result<CudaTensor1dPtr<i8,A,NO>, EvaluateError> {
+        let input_view = CudaTensor1dPtrView::<i8,NI>::from(input.as_cuda_view());
+        let output = CudaTensor1dPtr::<i8,A,NO>::new(self.get_allocator())?;
+
+        let mut args = ForwardQuantizedLinearArgs::<'_,i8,A,NI,NO>::new(&input_view,units,bias,output,shift);
+
+        let mut kernel = ForwardQuantizedLinear::<'_,i8,A,NI,NO>::new();
+
+        kernel.launch(&mut args)?;
+
+        Ok(args.output)
+    }
+}
+
+#[cfg(feature = "cuda")]
+impl<I,A,const NI: usize, const NO: usize> DeviceQuantizedLinearQuantization<i8,i8,CudaTensor2dPtr<f32,A,NI,NO>,CudaTensor1dPtr<f32,A,NO>,I,NI,NO> for DeviceGpu<A>
+    where I: BatchDataType + InputTensorSize<NI> + Debug + 'static,
+          A: CudaAllocator + Debug + MemoryType + 'static,
+          for<'z> CudaMutPtr<'z,f32,A>: WriteMemory<f32> + AsMutPtr<f32>,
+          CudaTensor1dPtr<f32,A,NO>: ReadMemory<f32> + WriteMemory<f32>,
+          CudaTensor1dPtr<f32,A,4>: ReadMemory<f32>,
+          CudaTensor1dPtr<i8,A,NO>: WriteMemory<i8>,
+          CudaTensor2dPtr<f32,A,NI,NO>: ReadMemory<f32> + WriteMemory<f32>,
+          [();NI]: TensorSize,
+          [();NO]: TensorSize {
+    /// One cooperative launch quantizes units and bias on-device (row-major is kept, unlike the
+    /// CPU reference which transposes to column-major); only `w_max` and `raw_next_input_max`
+    /// come back to the host so the shift/scale tuple completes with exactly the CPU formula of
+    /// `DeviceQuantizedLinearQuantization::quantization` in this module.
+    #[inline]
+    fn quantization(&self, units:&CudaTensor2dPtr<f32,A,NI,NO>, bias:&CudaTensor1dPtr<f32,A,NO>, input_scale:f32, input_max:f32)
+                    -> Result<(f32,usize,f32,f32,CudaTensor2dPtr<i8,A,NI,NO>,CudaTensor1dPtr<i8,A,NO>), SpecializationError> {
+        let alloc = self.get_allocator();
+
+        let qunits = CudaTensor2dPtr::<i8,A,NI,NO>::new(alloc)?;
+        let qbias = CudaTensor1dPtr::<i8,A,NO>::new(alloc)?;
+        let scratch = CudaTensor1dPtr::<f32,A,4>::new(alloc)?;
+        let stats = CudaTensor1dPtr::<f32,A,4>::new(alloc)?;
+
+        // the kernel clamps to +-lim and divides by w_max / lim internally, with lim = W::max_value() (i8 -> 127)
+        let mut args = QuantizingLinearLayerArgs::<'_,f32,i8,A,NI,NO>::new(units,bias,qunits,qbias,scratch,stats,input_max,i8::MAX as f32)?;
+
+        let mut kernel = QuantizingLinearLayer::<'_,f32,i8,A,NI,NO>::new();
+
+        kernel.launch(&mut args)?;
+
+        let stats_out = args.stats.read_to_vec()?;
+
+        // host-side completion: must stay bit-for-bit identical to the CPU reference formula
+        let scale = stats_out[0] / i8::MAX as f32;
+
+        let raw_next_input_max = stats_out[1];
+
+        let shift = (raw_next_input_max / i8::MAX as f32).max(1.0).log2().ceil() as usize;
+
+        let next_input_max = raw_next_input_max / (1usize << shift) as f32;
+
+        let scale = input_scale / scale / (1usize << shift) as f32;
+
+        Ok((1./scale,shift,scale,next_input_max,args.qunits,args.qbias))
+    }
+}
+
+#[cfg(feature = "cuda")]
+impl<I,A,const NI: usize, const NO: usize> DeviceQuantizedLinear<i8,i8,CudaTensor2dPtr<f32,A,NI,NO>,CudaTensor1dPtr<f32,A,NO>,I,NI,NO> for DeviceGpu<A>
+    where I: BatchDataType + InputTensorSize<NI> + Debug + 'static,
+          <I as BatchDataType>::Type: Debug + BatchSize + IntoConverter + 'static,
+          for<'a> I: CudaView<'a>,
+          for<'a> &'a I: AsCudaView<'a>,
+          for<'a> CudaTensor1dPtrView<'a,i8,NI>: MemorySize + AsConstKernelPtr + From<<&'a I as CudaView<'a>>::Type>,
+          A: CudaAllocator + Clone + Debug + MemoryType + 'static,
+          for<'z> CudaMutPtr<'z,f32,A>: WriteMemory<f32> + AsMutPtr<f32>,
+          for<'z> CudaMutPtr<'z,i8,A>: WriteMemory<i8> + AsMutPtr<i8>,
+          CudaTensor1dPtr<i8,A,NO>: AsKernelPtr + ReadMemory<i8> + WriteMemory<i8>,
+          CudaTensor1dPtr<f32,A,4>: ReadMemory<f32>,
+          CudaTensor1dPtr<i8,A,NO>: ReadMemory<i8> + WriteMemory<i8>,
+          CudaPtr<f32,A>: AsPtr<f32> + WriteMemory<f32>,
+          CudaTensor1dPtr<f32,A,NO>: AsConstKernelPtr + AsKernelPtr + ReadMemory<f32> + WriteMemory<f32>,
+          CudaTensor1dPtr<f32,A,NI>: AsConstKernelPtr + AsKernelPtr + ReadMemory<f32> + WriteMemory<f32>,
+          CudaTensor2dPtr<f32,A,NI,NO>: ReadMemory<f32> + WriteMemory<f32>,
+          [();NI]: TensorSize,
+          [();NO]: TensorSize,
+          Self: DeviceReduce<CudaVec<f32,CudaTensor1dPtr<f32,A,NO>,A>,CudaTensor1dPtr<f32,A,NO>,f32,NO>,
+          for<'a> &'a CudaTensor1dPtr<f32,A,NI>: AsCudaView<'a>,
+          for<'a> &'a CudaTensor1dPtr<f32,A,NO>: AsCudaView<'a>,
+          for<'a> &'a <I as BatchDataType>::Type: AsCudaView<'a>,
+          for<'a> <&'a <I as BatchDataType>::Type as CudaView<'a>>::Type: IntoConverter,
+          for<'a> CudaTensor1dPtrView<'a,f32,NI>: MemorySize + AsConstKernelPtr + From<<&'a CudaTensor1dPtr<f32,A,NI> as CudaView<'a>>::Type>,
+          for<'a> CudaTensor1dPtrView<'a,f32,NO>: MemorySize + AsConstKernelPtr + From<<&'a CudaTensor1dPtr<f32,A,NO> as CudaView<'a>>::Type>,
+          for<'a> CudaVecView<'a,i8,CudaTensor1dPtrView<'a,i8,NI>>: TryFrom<<<&'a <I as BatchDataType>::Type as CudaView<'a>>::Type as IntoConverter>::Converter,Error=TypeConvertError>,
+          for<'a> CudaVecView<'a,f32,CudaTensor1dPtrView<'a,f32,NI>>: TryFrom<&'a CudaVec<f32,CudaTensor1dPtr<f32,A,NI>,A>,Error=TypeConvertError>,
+          for<'a> CudaVecView<'a,f32,CudaTensor1dPtrView<'a,f32,NO>>: TryFrom<&'a CudaVec<f32,CudaTensor1dPtr<f32,A,NO>,A>,Error=TypeConvertError> {
+    type Scale = CudaTensor1dPtr<f32,A,NO>;
+    type RealInput = CudaTensor1dPtr<f32,A,NI>;
+    type BatchRealInput = CudaVec<f32,CudaTensor1dPtr<f32,A,NI>,A>;
+    type BatchOutput = CudaVec<i8,CudaTensor1dPtr<i8,A,NO>,A>;
+    type LossInput = CudaTensor1dPtr<f32,A,NO>;
+    type LossInputScalar = f32;
+    type BatchLossInput = CudaVec<f32,CudaTensor1dPtr<f32,A,NO>,A>;
+    type LossOutput = CudaTensor1dPtr<f32,A,NI>;
+    type BatchLossOutput = CudaVec<f32,CudaTensor1dPtr<f32,A,NI>,A>;
+
+    #[inline]
+    fn generalization_scale(&self, scale: &CudaTensor1dPtr<f32,A,NO>) -> Result<Arr<f32,NO>, GeneralizationError> {
+        Ok(scale.read_to_vec()?.try_into()?)
+    }
+
+    #[inline]
+    fn specialization_scale(&self, scale: Arr<f32,NO>) -> Result<CudaTensor1dPtr<f32,A,NO>, SpecializationError> {
+        let mut s = CudaTensor1dPtr::new(self.get_allocator())?;
+
+        s.memcpy(scale.as_raw_slice().as_ptr(),NO)?;
+
+        Ok(s)
+    }
+
+    #[inline]
+    fn backward_linear<'a>(&self, units:&CudaTensor2dPtr<f32,A,NI,NO>, input:&'a Self::LossInput) -> Result<CudaTensor1dPtr<f32,A,NI>, TrainingError> {
+        let input_view = CudaTensor1dPtrView::<f32,NO>::from(input.as_cuda_view());
+        let mut output = CudaTensor1dPtr::<f32,A,NI>::new(self.get_allocator())?;
+
+        let alpha = CudaPtr::try_from(1.0f32)?;
+        let beta = CudaPtr::try_from(0.0f32)?;
+
+        match unsafe {
+            cublasSgemm_v2(*self.cublas.id_c(),
+                           cublasOperation_t::CUBLAS_OP_T,
+                           cublasOperation_t::CUBLAS_OP_N,
+                           NI as ::libc::c_int,
+                           1 as libc::c_int,
+                           NO as ::libc::c_int,
+                           alpha.as_ptr(),
+                           units.as_ptr(),
+                           NO as libc::c_int,
+                           input_view.as_ptr(),
+                           NO as libc::c_int,
+                           beta.as_ptr(),
+                           output.as_mut_ptr(),
+                           NI as ::libc::c_int
+            )
+        } {
+            cublasStatus_t::CUBLAS_STATUS_SUCCESS => Ok(output),
+            cublasStatus_t::CUBLAS_STATUS_NOT_INITIALIZED => {
+                return Err(TrainingError::CublasError(rcublas::Error::NotInitialized));
+            },
+            cublasStatus_t::CUBLAS_STATUS_INVALID_VALUE => {
+                return Err(TrainingError::CublasError(rcublas::Error::InvalidValue(
+                    "Parameters m or n are less than 0, or incx or incy was specified as 0."
+                )));
+            },
+            cublasStatus_t::CUBLAS_STATUS_EXECUTION_FAILED => {
+                return Err(TrainingError::CublasError(rcublas::Error::ExecutionFailed));
+            },
+            status => {
+                return Err(TrainingError::CublasError(rcublas::Error::Unknown(
+                    "Unable to get cuBLAS cublasSgemm_v2",
+                    status as i32 as u64
+                )));
+            }
+        }
+    }
+
+    #[inline]
+    fn backward_weight_gradient<'a>(&self, o:&Self::RealInput, loss:&'a Self::LossInput) -> Result<CudaTensor2dPtr<f32,A,NI,NO>, TrainingError> {
+        let o_view = CudaTensor1dPtrView::<f32,NI>::from(o.as_cuda_view());
+        let loss_view = CudaTensor1dPtrView::<f32,NO>::from(loss.as_cuda_view());
+        let mut output_ptr = CudaTensor2dPtr::<f32,A,NI,NO>::new(self.get_allocator())?;
+
+        let alpha = CudaPtr::try_from(1.0f32)?;
+        let beta = CudaPtr::try_from(0.0f32)?;
+
+        match unsafe {
+            cublasSgemm_v2(*self.cublas.id_c(),
+                           cublasOperation_t::CUBLAS_OP_N,
+                           cublasOperation_t::CUBLAS_OP_N,
+                           NO as ::libc::c_int,
+                           NI as libc::c_int,
+                           1 as ::libc::c_int,
+                           alpha.as_ptr(),
+                           loss_view.as_ptr(),
+                           NO as libc::c_int,
+                           o_view.as_ptr(),
+                           1 as libc::c_int,
+                           beta.as_ptr(),
+                           output_ptr.as_mut_ptr(),
+                           NO as ::libc::c_int
+            )
+        } {
+            cublasStatus_t::CUBLAS_STATUS_SUCCESS => Ok(output_ptr),
+            cublasStatus_t::CUBLAS_STATUS_NOT_INITIALIZED => {
+                return Err(TrainingError::CublasError(rcublas::Error::NotInitialized));
+            },
+            cublasStatus_t::CUBLAS_STATUS_INVALID_VALUE => {
+                return Err(TrainingError::CublasError(rcublas::Error::InvalidValue(
+                    "Parameters m or n are less than 0, or incx or incy was specified as 0."
+                )));
+            },
+            cublasStatus_t::CUBLAS_STATUS_EXECUTION_FAILED => {
+                return Err(TrainingError::CublasError(rcublas::Error::ExecutionFailed));
+            },
+            status => {
+                return Err(TrainingError::CublasError(rcublas::Error::Unknown(
+                    "Unable to get cuBLAS cublasSgemm_v2",
+                    status as i32 as u64
+                )));
+            }
+        }
+    }
+
+    #[inline]
+    fn backward_bias_weight_gradient<'a>(&self, loss: Self::LossInput) -> Result<CudaTensor1dPtr<f32,A,NO>, TrainingError> {
+        Ok(loss)
+    }
+
+    #[inline]
+    fn batch_forward_linear<'a>(&self,shift: usize,bias:&CudaTensor1dPtr<i8,A,NO>,units:&CudaTensor2dPtr<i8,A,NI,NO>,
+                                input: &'a <I as BatchDataType>::Type)
+                                -> Result<Self::BatchOutput,TrainingError> {
+        let size = input.size();
+
+        let converter = input.as_cuda_view().into_converter();
+        let input_ptr = CudaVecView::<i8,CudaTensor1dPtrView<i8,NI>>::try_from(converter)?;
+
+        let output = CudaVec::<i8,CudaTensor1dPtr<i8,A,NO>,A>::new(size,self.get_allocator())?;
+
+        let mut args = ForwardQuantizedLinearBatchArgs::<'_,i8,A,NI,NO>::new(&input_ptr,units,bias,output,size,shift);
+
+        let mut kernel = ForwardQuantizedLinearBatch::<'_,i8,A,NI,NO>::new();
+
+        kernel.launch(&mut args)?;
+
+        Ok(args.output)
+    }
+
+    #[inline]
+    fn batch_backward_linear<'a>(&self, units:&CudaTensor2dPtr<f32,A,NI,NO>, input: &'a Self::BatchLossInput)
+                                 -> Result<Self::BatchLossOutput, TrainingError> {
+        let n = input.size();
+
+        let input_view = CudaVecView::<f32,CudaTensor1dPtrView<f32,NO>>::try_from(input)?;
+        let mut output = CudaVec::<f32,CudaTensor1dPtr<f32,A,NI>,A>::new(n,self.get_allocator())?;
+
+        let alpha = CudaPtr::try_from(1.0f32)?;
+        let beta = CudaPtr::try_from(0.0f32)?;
+
+        match unsafe {
+            cublasSgemm_v2(*self.cublas.id_c(),
+                           cublasOperation_t::CUBLAS_OP_T,
+                           cublasOperation_t::CUBLAS_OP_N,
+                           NI as libc::c_int,
+                           input_view.size() as ::libc::c_int,
+                           NO as ::libc::c_int,
+                           alpha.as_ptr(),
+                           units.as_ptr(),
+                           NO as libc::c_int,
+                           input_view.as_ptr(),
+                           NO as libc::c_int,
+                           beta.as_ptr(),
+                           output.as_mut_ptr(),
+                           NI as ::libc::c_int
+            )
+        } {
+            cublasStatus_t::CUBLAS_STATUS_SUCCESS => Ok(output),
+            cublasStatus_t::CUBLAS_STATUS_NOT_INITIALIZED => {
+                return Err(TrainingError::CublasError(rcublas::Error::NotInitialized));
+            },
+            cublasStatus_t::CUBLAS_STATUS_INVALID_VALUE => {
+                return Err(TrainingError::CublasError(rcublas::Error::InvalidValue(
+                    "Parameters m or n are less than 0, or incx or incy was specified as 0."
+                )));
+            },
+            cublasStatus_t::CUBLAS_STATUS_EXECUTION_FAILED => {
+                return Err(TrainingError::CublasError(rcublas::Error::ExecutionFailed));
+            },
+            status => {
+                return Err(TrainingError::CublasError(rcublas::Error::Unknown(
+                    "Unable to get cuBLAS cublasSgemm_v2",
+                    status as i32 as u64
+                )));
+            }
+        }
+    }
+
+    #[inline]
+    fn batch_backward_weight_gradient<'a>(&self, o:&Self::BatchRealInput, loss: &'a Self::BatchLossInput)
+                                          -> Result<CudaTensor2dPtr<f32,A,NI,NO>, TrainingError> {
+        let n = loss.size();
+
+        let o_view = CudaVecView::<f32,CudaTensor1dPtrView<f32,NI>>::try_from(o)?;
+        let loss_ptr = CudaVecView::<f32,CudaTensor1dPtrView<f32,NO>>::try_from(loss)?;
+        let mut output_ptr = CudaTensor2dPtr::<f32,A,NI,NO>::new(self.get_allocator())?;
+
+        let alpha = CudaPtr::try_from(1.0f32)?;
+        let beta = CudaPtr::try_from(0.0f32)?;
+
+        match unsafe {
+            cublasSgemm_v2(*self.cublas.id_c(),
+                           cublasOperation_t::CUBLAS_OP_N,
+                           cublasOperation_t::CUBLAS_OP_T,
+                           NO as ::libc::c_int,
+                           NI as libc::c_int,
+                           n as ::libc::c_int,
+                           alpha.as_ptr(),
+                           loss_ptr.as_ptr(),
+                           NO as libc::c_int,
+                           o_view.as_ptr(),
+                           NI as libc::c_int,
+                           beta.as_ptr(),
+                           output_ptr.as_mut_ptr(),
+                           NO as ::libc::c_int
+            )
+        } {
+            cublasStatus_t::CUBLAS_STATUS_SUCCESS => Ok(output_ptr),
+            cublasStatus_t::CUBLAS_STATUS_NOT_INITIALIZED => {
+                return Err(TrainingError::CublasError(rcublas::Error::NotInitialized));
+            },
+            cublasStatus_t::CUBLAS_STATUS_INVALID_VALUE => {
+                return Err(TrainingError::CublasError(rcublas::Error::InvalidValue(
+                    "Parameters m or n are less than 0, or incx or incy was specified as 0."
+                )));
+            },
+            cublasStatus_t::CUBLAS_STATUS_EXECUTION_FAILED => {
+                return Err(TrainingError::CublasError(rcublas::Error::ExecutionFailed));
+            },
+            status => {
+                return Err(TrainingError::CublasError(rcublas::Error::Unknown(
+                    "Unable to get cuBLAS cublasSgemm_v2",
+                    status as i32 as u64
+                )));
+            }
+        }
+    }
+
+    #[inline]
+    fn batch_backward_bias_gradient<'a>(&self, loss: &'a Self::BatchLossInput) -> Result<CudaTensor1dPtr<f32,A,NO>,TrainingError> {
+        self.reduce(loss)
+    }
+}
+
 pub trait DeviceDiffLinear<'a,U,I,T,const NI: usize,const NO: usize>
     where U: Default + Clone + Copy + Debug + Send + Sync + 'static, {
     type Output: Debug + 'static;

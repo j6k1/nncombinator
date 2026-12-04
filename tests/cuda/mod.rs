@@ -6,6 +6,7 @@ mod kernel;
 mod cublas;
 mod bridge;
 mod scale;
+mod quantized_linear;
 
 #[test]
 fn test_cudamemorypoolptr_with_initializer_zeros() {

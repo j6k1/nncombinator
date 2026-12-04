@@ -1208,6 +1208,9 @@ pub enum SpecializationError {
     /// Error in cuda processing
     #[cfg(feature = "cuda")]
     CudaError(CudaError),
+    /// Error in cuda runtime
+    #[cfg(feature = "cuda")]
+    CudaRuntimeError(CudaRuntimeError),
     /// Error in cudnn processing
     #[cfg(feature = "cuda")]
     CudnnError(rcudnn::Error),
@@ -1221,6 +1224,10 @@ impl fmt::Display for SpecializationError {
         match self {
             #[cfg(feature = "cuda")]
             SpecializationError::CudaError(e) => {
+                write!(f,"An unexpected error occurred during data specialization ({})",e)
+            },
+            #[cfg(feature = "cuda")]
+            SpecializationError::CudaRuntimeError(e) => {
                 write!(f,"An unexpected error occurred during data specialization ({})",e)
             },
             #[cfg(feature = "cuda")]
@@ -1244,6 +1251,10 @@ impl error::Error for SpecializationError {
                 "An unexpected error occurred during data specialization (An error occurred in the process of cudas)."
             },
             #[cfg(feature = "cuda")]
+            SpecializationError::CudaRuntimeError(_) => {
+                "An unexpected error occurred during data specialization (An error occurred while running a cuda kernel)."
+            },
+            #[cfg(feature = "cuda")]
             SpecializationError::CudnnError(_) => {
                 "An unexpected error occurred during data specialization (An error occurred in the process of cudnns)."
             },
@@ -1261,10 +1272,18 @@ impl error::Error for SpecializationError {
             #[cfg(feature = "cuda")]
             SpecializationError::CudaError(ref e) => Some(e),
             #[cfg(feature = "cuda")]
+            SpecializationError::CudaRuntimeError(ref e) => Some(e),
+            #[cfg(feature = "cuda")]
             SpecializationError::CudnnError(ref e) => Some(e),
             SpecializationError::SizeMismatchError(ref e) => Some(e),
             SpecializationError::TypeConvertError(ref e) => Some(e)
         }
+    }
+}
+#[cfg(feature = "cuda")]
+impl From<CudaRuntimeError> for SpecializationError {
+    fn from(err: CudaRuntimeError) -> SpecializationError {
+        SpecializationError::CudaRuntimeError(err)
     }
 }
 #[cfg(feature = "cuda")]

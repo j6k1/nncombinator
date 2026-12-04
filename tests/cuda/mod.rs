@@ -4,6 +4,8 @@ use crate::common::SHARED_MEMORY_POOL;
 
 mod kernel;
 mod cublas;
+mod bridge;
+mod scale;
 
 #[test]
 fn test_cudamemorypoolptr_with_initializer_zeros() {

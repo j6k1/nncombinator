@@ -5,6 +5,8 @@ use nncombinator::arr::{Arr, Arr2, IntoConverter, SerializedVec};
 use nncombinator::cuda::{CudaTensor1dPtr, CudaTensor1dPtrView, CudaTensor2dPtr, CudaVec, CudaVecView, ReadMemory, WriteMemory, Kernel, AsCudaMutPtr, AsCudaView};
 use nncombinator::cuda::allocator::{DeviceAlloc, MemoryPoolAllocator};
 use nncombinator::cuda::kernel::device::{ForwardLinearBatch, ForwardLinearBatchArgs, BackwardLinearBatch, BackwardLinearBatchArgs, LinearGradientBatch, LinearGradientBatchArgs, ReduceLinearBatchArgs, ReduceLinearBatch, ForwardQuantizedLinearBatch, ForwardQuantizedLinearBatchArgs, ForwardQuantizedLinear, ForwardQuantizedLinearArgs};
+use nncombinator::cuda::kernel::quantization::{DequantizingScalar, DequantizingScalarArgs, QuantizingLinearLayer, QuantizingLinearLayerArgs, QuantizingScalar, QuantizingScalarArgs};
+use nncombinator::cuda::CooperativeKernel;
 use nncombinator::device::{DeviceCpu, DeviceReduce};
 use rand::Rng;
 use nncombinator::device::linear::DeviceLinear;
@@ -384,4 +386,229 @@ fn test_kernel_forward_quantized_linear_matches_cpu() {
 
         println!("forward_quantized_linear: {}x{} shift={} match out={:?}",QNIS,QNOS,shift,gpu_out);
     }
+}
+
+#[test]
+fn test_kernel_quantizing_scalar_int8_matches_cpu() {
+    // The scaled inputs deliberately contain half-way fractions of both signs (the .5 base),
+    // off-by-quarter values and spikes beyond the int8 range so rounding direction and the
+    // symmetric clamp are both exercised. N is not a multiple of the 256 thread block.
+    const NQ: usize = 1031;
+
+    let alloc:&A = &SHARED_MEMORY_POOL;
+
+    let scaled: Vec<f32> = (0..NQ).map(|i| {
+        let base = ((i % 64) as f32) * 4.0 - 127.5;
+        let jitter = match i % 3 {
+            0 => 0.0,
+            1 => 0.25,
+            _ => -0.75,
+        };
+        let spike = if i % 89 == 0 {
+            500.0
+        } else if i % 89 == 44 {
+            -500.0
+        } else {
+            0.0
+        };
+        base + jitter + spike
+    }).collect();
+
+    let expected: Vec<i8> = scaled.iter()
+        .map(|&v| v.round().clamp(-127.0,127.0) as i8)
+        .collect();
+
+    let mut d_scaled = CudaTensor1dPtr::<f32,A,NQ>::new(alloc).unwrap();
+    d_scaled.memcpy(scaled.as_ptr(),NQ).unwrap();
+
+    let d_quantized = CudaTensor1dPtr::<i8,A,NQ>::new(alloc).unwrap();
+
+    let mut args = QuantizingScalarArgs::<'_,f32,i8,A,NQ>::new(&d_scaled,d_quantized,127.0);
+
+    let mut kernel = QuantizingScalar::<'_,f32,i8,A,NQ>::new();
+
+    kernel.launch(&mut args).unwrap();
+
+    let gpu_out = args.output.read_to_vec().unwrap();
+
+    assert_eq!(expected,gpu_out,"quantizing scalar int8 mismatch");
+
+    // Dequantization is an exact widening: every value must come back as (q as f32) bit for bit.
+    let expected_dequant: Vec<f32> = expected.iter().map(|&q| q as f32).collect();
+
+    let d_dequantized = CudaTensor1dPtr::<f32,A,NQ>::new(alloc).unwrap();
+
+    let mut deargs = DequantizingScalarArgs::<'_,i8,f32,A,NQ>::new(&args.output,d_dequantized);
+
+    let mut dekernel = DequantizingScalar::<'_,i8,f32,A,NQ>::new();
+
+    dekernel.launch(&mut deargs).unwrap();
+
+    let gpu_deq = deargs.output.read_to_vec().unwrap();
+
+    let mismatch = expected_dequant.iter().zip(gpu_deq.iter())
+        .filter(|(&e,&g)| e.to_bits() != g.to_bits())
+        .count();
+    assert_eq!(0,mismatch,"dequantizing scalar int8 bit mismatch");
+
+    println!("quantizing/dequantizing scalar int8: N={} exact match, {} clamped",NQ,
+             expected.iter().filter(|&&q| q == 127 || q == -127).count());
+}
+
+#[test]
+fn test_kernel_quantizing_scalar_int16_matches_cpu() {
+    // Same structure as the int8 case with values spanning beyond +-32767 and half-way fractions.
+    const NQ: usize = 2054;
+
+    let alloc:&A = &SHARED_MEMORY_POOL;
+
+    let scaled: Vec<f32> = (0..NQ).map(|i| {
+        let base = ((i % 512) as f32) * 128.0 - 32767.5;
+        let jitter = if i % 2 == 1 { 0.25 } else { 0.0 };
+        let spike = if i % 97 == 0 {
+            12000.0
+        } else if i % 97 == 48 {
+            -12000.5
+        } else {
+            0.0
+        };
+        base + jitter + spike
+    }).collect();
+
+    let expected: Vec<i16> = scaled.iter()
+        .map(|&v| v.round().clamp(-32767.0,32767.0) as i16)
+        .collect();
+
+    let mut d_scaled = CudaTensor1dPtr::<f32,A,NQ>::new(alloc).unwrap();
+    d_scaled.memcpy(scaled.as_ptr(),NQ).unwrap();
+
+    let d_quantized = CudaTensor1dPtr::<i16,A,NQ>::new(alloc).unwrap();
+
+    let mut args = QuantizingScalarArgs::<'_,f32,i16,A,NQ>::new(&d_scaled,d_quantized,32767.0);
+
+    let mut kernel = QuantizingScalar::<'_,f32,i16,A,NQ>::new();
+
+    kernel.launch(&mut args).unwrap();
+
+    let gpu_out = args.output.read_to_vec().unwrap();
+
+    assert_eq!(expected,gpu_out,"quantizing scalar int16 mismatch");
+
+    let expected_dequant: Vec<f32> = expected.iter().map(|&q| q as f32).collect();
+
+    let d_dequantized = CudaTensor1dPtr::<f32,A,NQ>::new(alloc).unwrap();
+
+    let mut deargs = DequantizingScalarArgs::<'_,i16,f32,A,NQ>::new(&args.output,d_dequantized);
+
+    let mut dekernel = DequantizingScalar::<'_,i16,f32,A,NQ>::new();
+
+    dekernel.launch(&mut deargs).unwrap();
+
+    let gpu_deq = deargs.output.read_to_vec().unwrap();
+
+    let mismatch = expected_dequant.iter().zip(gpu_deq.iter())
+        .filter(|(&e,&g)| e.to_bits() != g.to_bits())
+        .count();
+    assert_eq!(0,mismatch,"dequantizing scalar int16 bit mismatch");
+
+    println!("quantizing/dequantizing scalar int16: N={} exact match, {} clamped",NQ,
+             expected.iter().filter(|&&q| q == 32767 || q == -32767).count());
+}
+
+/// CPU port of the fused layer quantization statistics (the reference formula from
+/// DeviceQuantizedLinearQuantization::quantization in src/device/linear.rs, stopping before the
+/// host-side shift/scale completion). units is row-major [NI][NO].
+fn layer_quant_reference<const NI:usize,const NO:usize>(units:&[f32],bias:&[f32],input_max:f32) -> (f32,f32,Vec<i8>,Vec<i8>) {
+    let w_max = units.iter().fold(0.0f32,|acc,&w| acc.max(w.abs()));
+
+    let scale = w_max / 127.0;
+
+    let qunits: Vec<i8> = units.iter()
+        .map(|&w| (w / scale).round().clamp(-127.0,127.0) as i8)
+        .collect();
+    let qbias: Vec<i8> = bias.iter()
+        .map(|&b| (b / scale).round().clamp(-127.0,127.0) as i8)
+        .collect();
+
+    let mut raw_next_input_max = 0.0f32;
+
+    for o in 0..NO {
+        let ws: f32 = (0..NI).fold(0.0f32,|acc,k| acc + qunits[k * NO + o].abs() as f32) / (NI as f32).sqrt();
+
+        let cand = ws * input_max + qbias[o].abs() as f32;
+
+        if cand > raw_next_input_max {
+            raw_next_input_max = cand;
+        }
+    }
+
+    (w_max,raw_next_input_max,qunits,qbias)
+}
+
+fn quantizing_linear_layer_case<const NI:usize,const NO:usize>() {
+    let alloc:&A = &SHARED_MEMORY_POOL;
+
+    // Arbitrary binary fractions in [-1.5, 3.5] (never power-of-two friendly values), so every
+    // division by scale lands on a real round-to-nearest case. Bias amplitudes exceed the int8
+    // clamp after scaling to also cover the saturation path of qbias.
+    let units_flat: Vec<f32> = (0..NI * NO).map(|i| {
+        let seed = (i as u32).wrapping_mul(2654435761);
+        ((seed >> 8) as f32) / 8388608.0 - 1.5
+    }).collect();
+
+    let bias_flat: Vec<f32> = (0..NO).map(|o| {
+        let seed = (o as u32 + 7919).wrapping_mul(40503);
+        (((seed >> 16) ^ 0x8000) as f32 - 32768.0) / 2048.0
+    }).collect();
+
+    let input_max: f32 = 3.710_937_5;
+
+    let (w_max_exp,raw_exp,qunits_exp,qbias_exp) = layer_quant_reference::<NI,NO>(&units_flat,&bias_flat,input_max);
+
+    let mut d_units = CudaTensor2dPtr::<f32,A,NI,NO>::new(alloc).unwrap();
+    d_units.memcpy(units_flat.as_ptr(),units_flat.len()).unwrap();
+
+    let mut d_bias = CudaTensor1dPtr::<f32,A,NO>::new(alloc).unwrap();
+    d_bias.memcpy(bias_flat.as_ptr(),NO).unwrap();
+
+    let d_qunits = CudaTensor2dPtr::<i8,A,NI,NO>::new(alloc).unwrap();
+    let d_qbias = CudaTensor1dPtr::<i8,A,NO>::new(alloc).unwrap();
+    let scratch = CudaTensor1dPtr::<f32,A,4>::new(alloc).unwrap();
+    let stats = CudaTensor1dPtr::<f32,A,4>::new(alloc).unwrap();
+
+    let mut args = QuantizingLinearLayerArgs::<'_,f32,i8,A,NI,NO>::new(&d_units,&d_bias,d_qunits,d_qbias,scratch,stats,input_max,127.0).unwrap();
+
+    let mut kernel = QuantizingLinearLayer::<'_,f32,i8,A,NI,NO>::new();
+
+    kernel.launch(&mut args).unwrap();
+
+    let gpu_qunits = args.qunits.read_to_vec().unwrap();
+    let gpu_qbias = args.qbias.read_to_vec().unwrap();
+    let gpu_stats = args.stats.read_to_vec().unwrap();
+
+    assert_eq!(qunits_exp,gpu_qunits,"quantizing linear layer qunits mismatch ({}x{})",NI,NO);
+    assert_eq!(qbias_exp,gpu_qbias,"quantizing linear layer qbias mismatch ({}x{})",NI,NO);
+    assert_eq!(w_max_exp.to_bits(),gpu_stats[0].to_bits(),"quantizing linear layer w_max bit mismatch ({}x{})",NI,NO);
+    assert_eq!(raw_exp.to_bits(),gpu_stats[1].to_bits(),"quantizing linear layer raw_next_input_max bit mismatch ({}x{})",NI,NO);
+
+    // The kernel self-resets its scratch slots on exit: reusing the same args object must produce
+    // identical results (this keeps every requantization at exactly one launch).
+    kernel.launch(&mut args).unwrap();
+
+    let gpu_qunits2 = args.qunits.read_to_vec().unwrap();
+    let gpu_stats2 = args.stats.read_to_vec().unwrap();
+
+    assert_eq!(gpu_qunits,gpu_qunits2,"quantizing linear layer second-run qunits mismatch ({}x{})",NI,NO);
+    assert_eq!(gpu_stats[0].to_bits(),gpu_stats2[0].to_bits(),"quantizing linear layer second-run w_max mismatch ({}x{})",NI,NO);
+    assert_eq!(gpu_stats[1].to_bits(),gpu_stats2[1].to_bits(),"quantizing linear layer second-run raw_next_input_max mismatch ({}x{})",NI,NO);
+
+    println!("quantizing_linear_layer: {}x{} exact match w_max={:?} raw_next_input_max={:?}",NI,NO,w_max_exp,raw_exp);
+}
+
+#[test]
+fn test_kernel_quantizing_linear_layer_matches_cpu() {
+    // 17x29 leaves partial blocks in every phase (fewer than one element per thread), while
+    // 512x640 forces many grid-stride iterations through the fixed 8 x 256 cooperative grid.
+    quantizing_linear_layer_case::<17,29>();
+    quantizing_linear_layer_case::<512,640>();
 }

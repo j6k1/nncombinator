@@ -377,7 +377,7 @@ fn test_device_gpu_quantized_linear_batch_forward_e2e_magnitudes() {
     let qunits_row = qunits.read_to_vec().unwrap();
     let qbias_vec = qbias.read_to_vec().unwrap();
 
-    let (shift_r,scale_r,nim_r,qunits_r,qbias_r) = {
+    let (shift_r,scale_r,nim_r,qunits_r,_) = {
         let (i,sh,sc,nm,q,qb) = quant_reference_g(&units,&bias,1.0,127.0,NI2,NO2);
         let _ = i;
         (sh,sc,nm,q,qb)

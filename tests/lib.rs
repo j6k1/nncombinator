@@ -51,7 +51,7 @@ use nncombinator::optimizer::{AdagradBuilder, AdamBuilder, AdamWBuilder, Momentu
 use nncombinator::cuda::allocator::{DeviceAlloc, MemoryPoolAllocator, MemoryPoolAllocatorInstantiation};
 #[cfg(feature = "cuda")]
 use nncombinator::cuda::{CudaTensor1dPtr, ReadMemory};
-use nncombinator::persistence::{BinFilePersistence, Persistence, SaveToFile};
+use nncombinator::persistence::{Persistence, SaveToFile};
 #[cfg(feature = "cuda")]
 use crate::common::SHARED_MEMORY_POOL;
 use crate::common::{assert_backward_all, assert_continue_forward, assert_forward_all, assert_forward_diff, assert_loss, assert_partial_forward, assert_pre_train, assert_update_weight};
@@ -460,6 +460,8 @@ fn test_mnist_for_gpu() {
 
     let mut teachers = teachers.into_iter().take(60000).collect::<Vec<(usize,PathBuf)>>();
 
+    let start_time = Instant::now();
+
     for _ in 0..10 {
         let mut total_loss = 0.;
         let mut count = 0;
@@ -505,6 +507,12 @@ fn test_mnist_for_gpu() {
         println!("loss_average = {}", total_loss as f32 / count as f32);    
     }
 
+    let elapsed = start_time.elapsed();
+
+    let elapsed = elapsed.as_secs() as u64 * 1000 + elapsed.subsec_millis() as u64;
+
+    println!("processing time is {} secs.",elapsed as f64 / 1000.);
+
     /*
     let nn_path = Path::new("data").join("tmp").join("mnist_for_gpu.bin");
 
@@ -531,6 +539,8 @@ fn test_mnist_for_gpu() {
     tests.shuffle(&mut rng);
 
     let count = tests.len();
+
+    let start_eval_time = Instant::now();
 
     for (n, path) in tests.iter() {
         let img = image::io::Reader::open(path).unwrap().decode().unwrap();
@@ -559,6 +569,12 @@ fn test_mnist_for_gpu() {
             correct_answers += 1;
         }
     }
+
+    let elapsed = start_eval_time.elapsed();
+
+    let elapsed = elapsed.as_secs() as u64 * 1000 + elapsed.subsec_millis() as u64;
+
+    println!("eval processing time is {} secs.",elapsed as f64 / 1000.);
 
     println!("correct_answers = {},{}%",correct_answers,correct_answers as f32 / count as f32 * 100.);
 

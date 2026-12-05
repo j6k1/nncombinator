@@ -146,7 +146,7 @@ fn forward_reference_g(qin:&[i8], qunits_row:&[i8], qbias:&[i8], shift:usize, ni
 
 #[test]
 fn test_device_gpu_quantized_linear_quantization_matches_cpu() {
-    // device-level trait check: one cooperative launch + host-side formula completion must equal
+    // device-level trait check: one single-block launch + host-side formula completion must equal
     // DeviceCpu::quantization bit for bit (the CPU returns qunits column-major, GPU keeps rows).
     let alloc:&A = &SHARED_MEMORY_POOL;
 

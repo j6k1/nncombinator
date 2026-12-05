@@ -7,7 +7,6 @@ use nncombinator::cuda::allocator::{DeviceAlloc, MemoryPoolAllocator};
 use nncombinator::cuda::kernel::device::{ForwardLinearBatch, ForwardLinearBatchArgs, BackwardLinearBatch, BackwardLinearBatchArgs, LinearGradientBatch, LinearGradientBatchArgs, ReduceLinearBatchArgs, ReduceLinearBatch, ForwardQuantizedLinearBatch, ForwardQuantizedLinearBatchArgs, ForwardQuantizedLinear, ForwardQuantizedLinearArgs};
 use nncombinator::cuda::kernel::quantization::{DequantizingScalar, DequantizingScalarArgs, QuantizingLinearLayer, QuantizingLinearLayerArgs, QuantizingScalar, QuantizingScalarArgs};
 use nncombinator::cuda::kernel::activation::{ActivationBackwardArgs, ActivationBatchBackwardArgs, ActivationBatchForwardArgs, ActivationForwardArgs, ReLuBackward, ReLuBatchBackward, ReLuBatchForward, ReLuForward};
-use nncombinator::cuda::CooperativeKernel;
 use nncombinator::device::{DeviceCpu, DeviceReduce};
 use rand::Rng;
 use nncombinator::device::linear::DeviceLinear;
@@ -574,10 +573,9 @@ fn quantizing_linear_layer_case<const NI:usize,const NO:usize>() {
 
     let d_qunits = CudaTensor2dPtr::<i8,A,NI,NO>::new(alloc).unwrap();
     let d_qbias = CudaTensor1dPtr::<i8,A,NO>::new(alloc).unwrap();
-    let scratch = CudaTensor1dPtr::<f32,A,4>::new(alloc).unwrap();
     let stats = CudaTensor1dPtr::<f32,A,4>::new(alloc).unwrap();
 
-    let mut args = QuantizingLinearLayerArgs::<'_,f32,i8,A,NI,NO>::new(&d_units,&d_bias,d_qunits,d_qbias,scratch,stats,input_max,127.0).unwrap();
+    let mut args = QuantizingLinearLayerArgs::<'_,f32,i8,A,NI,NO>::new(&d_units,&d_bias,d_qunits,d_qbias,stats,input_max,127.0);
 
     let mut kernel = QuantizingLinearLayer::<'_,f32,i8,A,NI,NO>::new();
 
@@ -592,8 +590,9 @@ fn quantizing_linear_layer_case<const NI:usize,const NO:usize>() {
     assert_eq!(w_max_exp.to_bits(),gpu_stats[0].to_bits(),"quantizing linear layer w_max bit mismatch ({}x{})",NI,NO);
     assert_eq!(raw_exp.to_bits(),gpu_stats[1].to_bits(),"quantizing linear layer raw_next_input_max bit mismatch ({}x{})",NI,NO);
 
-    // The kernel self-resets its scratch slots on exit: reusing the same args object must produce
-    // identical results (this keeps every requantization at exactly one launch).
+    // The quantization is self-contained in its single-block launch (no persistent scratch to
+    // reset): reusing the same args object must produce identical results, keeping every
+    // requantization at exactly one launch.
     kernel.launch(&mut args).unwrap();
 
     let gpu_qunits2 = args.qunits.read_to_vec().unwrap();
@@ -608,8 +607,8 @@ fn quantizing_linear_layer_case<const NI:usize,const NO:usize>() {
 
 #[test]
 fn test_kernel_quantizing_linear_layer_matches_cpu() {
-    // 17x29 leaves partial blocks in every phase (fewer than one element per thread), while
-    // 512x640 forces many grid-stride iterations through the fixed 8 x 256 cooperative grid.
+    // 17x29 leaves threads idle in every phase (fewer elements than one block of 1024 threads),
+    // while 512x640 forces many stride iterations through the single-block kernel.
     quantizing_linear_layer_case::<17,29>();
     quantizing_linear_layer_case::<512,640>();
 }

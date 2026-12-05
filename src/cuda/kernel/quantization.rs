@@ -15,7 +15,7 @@ use std::fmt::Debug;
 use std::marker::PhantomData;
 use cuda_runtime_sys::dim3;
 use libc::{c_void, size_t};
-use crate::cuda::{AsKernelPtr, AsMutPtr, CudaConstPtr, CudaMutPtr, CooperativeKernel, CudaTensor1dPtr, CudaTensor2dPtr, CudaVec, Kernel, KernelArgs, KernelLaunchConfig, WriteMemory};
+use crate::cuda::{AsKernelPtr, CudaConstPtr, CudaTensor1dPtr, CudaTensor2dPtr, CudaVec, Kernel, KernelArgs, KernelLaunchConfig};
 use crate::cuda::allocator::CudaAllocator;
 
 extern "C" {
@@ -27,10 +27,10 @@ extern "C" {
     fn quantizing_scalar_float_to_int16(input: *const f32, output: *mut i16, len: size_t, lim: f32);
     fn dequantizing_scalar_int8_to_float(input: *const i8, output: *mut f32, len: size_t);
     fn dequantizing_scalar_int16_to_float(input: *const i16, output: *mut f32, len: size_t);
-    // Must be launched with cudaLaunchCooperativeKernel (see crate::cuda::CooperativeKernel).
-    fn quantizing_linear_layer_float_to_int8(units: *const f32, bias: *const f32, qunits: *mut i8, qbias: *mut i8, scratch: *mut f32, stats_out: *mut f32, ni: size_t, no: size_t, input_max: f32, lim: f32);
-    // Must be launched with cudaLaunchCooperativeKernel (see crate::cuda::CooperativeKernel).
-    fn quantizing_linear_layer_float_to_int16(units: *const f32, bias: *const f32, qunits: *mut i16, qbias: *mut i16, scratch: *mut f32, stats_out: *mut f32, ni: size_t, no: size_t, input_max: f32, lim: f32);
+    // Must be launched with a single block of 1024 threads (see QuantizingLinearLayer::launch_config).
+    fn quantizing_linear_layer_float_to_int8(units: *const f32, bias: *const f32, qunits: *mut i8, qbias: *mut i8, stats_out: *mut f32, ni: size_t, no: size_t, input_max: f32, lim: f32);
+    // Must be launched with a single block of 1024 threads (see QuantizingLinearLayer::launch_config).
+    fn quantizing_linear_layer_float_to_int16(units: *const f32, bias: *const f32, qunits: *mut i16, qbias: *mut i16, stats_out: *mut f32, ni: size_t, no: size_t, input_max: f32, lim: f32);
 }
 
 /// Elementwise grid-stride launch config for flat buffers of `len` elements.
@@ -682,9 +682,9 @@ impl<'a,A,const N:usize> Kernel for DequantizingScalarBatch<'a,i16,f32,A,N> wher
     }
 }
 
-/// Argument list of the fused single-launch quantization of one linear layer (weights + bias).
+/// Argument list of the single-launch quantization of one linear layer (weights + bias).
 /// The kernel computes the global weight abs-max, quantizes units and bias from T to Q in row-major
-/// layout, and derives `raw_next_input_max`, all within one cooperative launch. It writes
+/// layout, and derives `raw_next_input_max`, all within one single-block launch. It writes
 /// `[w_max, raw_next_input_max]` into `stats`; the shift / scale tuple is completed host-side so
 /// it matches the CPU reference formula bit for bit (see DeviceQuantizedLinear::quantization).
 pub struct QuantizingLinearLayerArgs<'a,T,Q,A,const NI:usize,const NO:usize>
@@ -695,7 +695,6 @@ pub struct QuantizingLinearLayerArgs<'a,T,Q,A,const NI:usize,const NO:usize>
     bias: CudaConstPtr<'a,CudaTensor1dPtr<T,A,NO>>,
     pub qunits: CudaTensor2dPtr<Q,A,NI,NO>,
     pub qbias: CudaTensor1dPtr<Q,A,NO>,
-    scratch: CudaTensor1dPtr<f32,A,4>,
     pub stats: CudaTensor1dPtr<f32,A,4>,
     ni: usize,
     no: usize,
@@ -705,17 +704,14 @@ pub struct QuantizingLinearLayerArgs<'a,T,Q,A,const NI:usize,const NO:usize>
 impl<'a,T,Q,A,const NI:usize,const NO:usize> QuantizingLinearLayerArgs<'a,T,Q,A,NI,NO>
     where T: Debug + Default + Clone + Copy + Send + Sync + 'static,
           Q: Debug + Default + Clone + Copy + Send + Sync + 'static,
-          A: CudaAllocator + Debug + 'static,
-          for<'z> CudaMutPtr<'z,f32,A>: WriteMemory<f32> + AsMutPtr<f32> {
-    /// Create a QuantizingLinearLayerArgs instance. The scratch buffer is zeroed here and the
-    /// kernel leaves it zeroed on exit, so reusing the same args object keeps every subsequent
-    /// quantization at exactly one launch.
+          A: CudaAllocator + 'static {
+    /// Create a QuantizingLinearLayerArgs instance. Every quantization is self-contained in the
+    /// single kernel launch (no persistent scratch to seed), so args may be freely reused.
     /// # Arguments
     /// * `units` - weights in row-major [NI][NO] layout
     /// * `bias` - bias (length NO)
     /// * `qunits` - quantized output for the weights (row-major, same shape as units)
     /// * `qbias` - quantized output for the bias
-    /// * `scratch` - 4-element float scratch buffer (first two slots used by the kernel)
     /// * `stats` - 4-element float buffer receiving [w_max, raw_next_input_max]
     /// * `input_max` - maximum absolute value of the layer input domain
     /// * `lim` - symmetric clamp limit (Q::max_value() as f32, e.g. 127.0 for i8)
@@ -723,23 +719,19 @@ impl<'a,T,Q,A,const NI:usize,const NO:usize> QuantizingLinearLayerArgs<'a,T,Q,A,
                bias:&'a CudaTensor1dPtr<T,A,NO>,
                qunits:CudaTensor2dPtr<Q,A,NI,NO>,
                qbias:CudaTensor1dPtr<Q,A,NO>,
-               mut scratch:CudaTensor1dPtr<f32,A,4>,
                stats:CudaTensor1dPtr<f32,A,4>,
-               input_max:f32, lim:f32) -> Result<QuantizingLinearLayerArgs<'a,T,Q,A,NI,NO>,crate::cuda::CudaError> {
-        let zeros = [0.0f32; 4];
-        scratch.memcpy(zeros.as_ptr(), 4)?;
-        Ok(QuantizingLinearLayerArgs {
+               input_max:f32, lim:f32) -> QuantizingLinearLayerArgs<'a,T,Q,A,NI,NO> {
+        QuantizingLinearLayerArgs {
             units: CudaConstPtr::new(units),
             bias: CudaConstPtr::new(bias),
             qunits: qunits,
             qbias: qbias,
-            scratch: scratch,
             stats: stats,
             ni: NI,
             no: NO,
             input_max: input_max,
             lim: lim
-        })
+        }
     }
 }
 impl<'a,T,Q,A,const NI:usize,const NO:usize> KernelArgs for QuantizingLinearLayerArgs<'a,T,Q,A,NI,NO>
@@ -752,7 +744,6 @@ impl<'a,T,Q,A,const NI:usize,const NO:usize> KernelArgs for QuantizingLinearLaye
             &mut self.bias,
             &mut self.qunits,
             &mut self.qbias,
-            &mut self.scratch,
             &mut self.stats,
             &mut self.ni,
             &mut self.no,
@@ -761,7 +752,7 @@ impl<'a,T,Q,A,const NI:usize,const NO:usize> KernelArgs for QuantizingLinearLaye
         ]
     }
 }
-/// Fused single-launch quantization of one linear layer (cooperative kernel).
+/// Single-launch quantization of one linear layer (single-block kernel).
 pub struct QuantizingLinearLayer<'a,T,Q,A,const NI:usize,const NO:usize>
     where T: Debug + Default + Clone + Copy + Send + Sync + 'static,
           Q: Debug + Default + Clone + Copy + Send + Sync + 'static,
@@ -789,32 +780,31 @@ impl<'a,T,Q,A,const NI:usize,const NO:usize> QuantizingLinearLayer<'a,T,Q,A,NI,N
         }
     }
 }
-impl<'a,A,const NI:usize,const NO:usize> CooperativeKernel for QuantizingLinearLayer<'a,f32,i8,A,NI,NO>
+impl<'a,A,const NI:usize,const NO:usize> Kernel for QuantizingLinearLayer<'a,f32,i8,A,NI,NO>
     where A: CudaAllocator + 'static {
     const FUNC_PTR: *const c_void = quantizing_linear_layer_float_to_int8 as *const c_void;
     type Args = QuantizingLinearLayerArgs<'a,f32,i8,A,NI,NO>;
 
     fn launch_config(&self,_:&Self::Args) -> KernelLaunchConfig {
-        // Cooperative launches require every block to be resident. 8 blocks of 256 threads with a
-        // tiny register footprint stay well within the residency limits of any sm_70+ device;
-        // grid-stride loops cover any layer size. cudaErrorCooperativeLaunchTooLarge is surfaced
-        // as an error (never a hang) if this assumption is ever violated.
+        // A single block of 1024 threads: all phase reductions stay in shared memory, so the
+        // kernel needs no global atomics and no cooperative launch. The strided loops inside
+        // quantize_layer cover any layer size on the one SM this occupies.
         KernelLaunchConfig {
-            grid_dim: dim3 { x: 8, y: 1, z: 1 },
-            block_dim: dim3 { x: 256, y: 1, z: 1 },
+            grid_dim: dim3 { x: 1, y: 1, z: 1 },
+            block_dim: dim3 { x: 1024, y: 1, z: 1 },
             shared_memory_size: 0
         }
     }
 }
-impl<'a,A,const NI:usize,const NO:usize> CooperativeKernel for QuantizingLinearLayer<'a,f32,i16,A,NI,NO>
+impl<'a,A,const NI:usize,const NO:usize> Kernel for QuantizingLinearLayer<'a,f32,i16,A,NI,NO>
     where A: CudaAllocator + 'static {
     const FUNC_PTR: *const c_void = quantizing_linear_layer_float_to_int16 as *const c_void;
     type Args = QuantizingLinearLayerArgs<'a,f32,i16,A,NI,NO>;
 
     fn launch_config(&self,_:&Self::Args) -> KernelLaunchConfig {
         KernelLaunchConfig {
-            grid_dim: dim3 { x: 8, y: 1, z: 1 },
-            block_dim: dim3 { x: 256, y: 1, z: 1 },
+            grid_dim: dim3 { x: 1, y: 1, z: 1 },
+            block_dim: dim3 { x: 1024, y: 1, z: 1 },
             shared_memory_size: 0
         }
     }

@@ -3,10 +3,8 @@
 #include<cuda.h>
 #include<cuda_runtime.h>
 #include<cstdint>
-#include<cooperative_groups.h>
 
 using namespace nvcuda;
-namespace cg = cooperative_groups;
 
 __device__ float _exp(float x) {
     return __expf(x);
@@ -1000,55 +998,48 @@ __device__ void cast_int_to_float(const Q *input, float *output, const size_t le
     }
 }
 
-// One cooperative launch per layer quantization of the f32 -> int8 symmetric pipeline.
-// scratch is float[2]: bit-ordered atomicMax slots, zero on entry; the kernel zeroes them again on
-// exit so a persistent buffer keeps each subsequent quantization at exactly one launch.
-// stats_out receives [w_max, raw_next_input_max]; shift/scale/next_input_max stay host-side so they
-// match the CPU reference formula bit for bit. qunits keeps the row-major [ni][no] layout of units.
+// One launch per layer quantization of the f32 -> int8 symmetric pipeline. The kernel is launched
+// with a single block of 1024 threads (see QuantizingLinearLayer::launch_config): every reduction
+// stays inside that block via shared memory, so no global atomics and no cooperative-group
+// synchronization are needed. stats_out receives [w_max, raw_next_input_max]; shift/scale/
+// next_input_max stay host-side so they match the CPU reference formula bit for bit.
+// qunits keeps the row-major [ni][no] layout of units.
 template<typename Q>
 __device__ void quantize_layer(const float *units, const float *bias, Q *qunits, Q *qbias,
-                               float *scratch, float *stats_out,
+                               float *stats_out,
                                const size_t ni, const size_t no,
                                const float input_max, const float lim) {
-    cg::grid_group grid = cg::this_grid();
-
-    int *sbits = reinterpret_cast<int*>(scratch);
     const size_t total = ni * no;
-    const size_t stride = (size_t)gridDim.x * blockDim.x;
 
-    // phase 1: global |units| max. Values are non-negative so atomicMax on the raw bits is valid.
+    // phase 1: global |units| max. The block reduction is order independent, so the result is the
+    // exact maximum like the previous cooperative version produced after its grid-wide atomicMax.
     float local_max = 0.0f;
-    for (size_t i = blockIdx.x * blockDim.x + threadIdx.x; i < total; i += stride) {
+    for (size_t i = threadIdx.x; i < total; i += blockDim.x) {
         const float a = fabsf(units[i]);
         if (a > local_max) local_max = a;
     }
-    local_max = block_reduce_max(local_max);
-    if (threadIdx.x == 0) atomicMax(sbits, __float_as_int(local_max));
-
-    grid.sync();
-
-    float w_max = __int_as_float(sbits[0]);
+    const float w_max = block_reduce_max(local_max);   // broadcast to every thread in the block
     float scale = div_rn(w_max, lim);              // CPU reference: w_max / W::max_value() as f32
     if (!(scale > 0.0f)) {                          // degenerate all-zero weights: keep output defined (CPU would yield NaN)
         scale = 1.0f;
     }
 
     // phase 2: quantize units and bias with round-half-away + symmetric clamp to +-lim
-    for (size_t i = blockIdx.x * blockDim.x + threadIdx.x; i < total; i += stride) {
+    for (size_t i = threadIdx.x; i < total; i += blockDim.x) {
         const float q = roundf(div_rn(units[i], scale));
         qunits[i] = (Q)fminf(fmaxf(q, -lim), lim);
     }
-    for (size_t o = blockIdx.x * blockDim.x + threadIdx.x; o < no; o += stride) {
+    for (size_t o = threadIdx.x; o < no; o += blockDim.x) {
         const float q = roundf(div_rn(bias[o], scale));
         qbias[o] = (Q)fminf(fmaxf(q, -lim), lim);
     }
 
-    grid.sync();
+    __syncthreads();  // intra-block visibility of the quantized writes before phase 3 reads them back
 
     // phase 3: raw_next_input_max = max_o( sum_k|qunits[k][o]| / sqrt(ni) * input_max + |qbias[o]| )
     float local_cand = 0.0f;
     const float sqrt_ni = sqrtf((float)ni);
-    for (size_t o = blockIdx.x * blockDim.x + threadIdx.x; o < no; o += stride) {
+    for (size_t o = threadIdx.x; o < no; o += blockDim.x) {
         float acc = 0.0f;
         for (size_t k = 0; k < ni; k++) {           // ascending fold, f32 accumulation, same as the CPU reference
             acc += fabsf((float)qunits[k * no + o]);
@@ -1056,17 +1047,13 @@ __device__ void quantize_layer(const float *units, const float *bias, Q *qunits,
         const float cand = __fadd_rn(__fmul_rn(div_rn(acc, sqrt_ni), input_max), fabsf((float)qbias[o]));
         if (cand > local_cand) local_cand = cand;
     }
-    local_cand = block_reduce_max(local_cand);
-    if (threadIdx.x == 0) atomicMax(sbits + 1, __float_as_int(local_cand));
 
-    grid.sync();
-
-    // publish stats and self-reset the scratch so the next call is again a single launch
-    if (blockIdx.x == 0 && threadIdx.x == 0) {
-        stats_out[0] = __int_as_float(sbits[0]);
-        stats_out[1] = __int_as_float(sbits[1]);
-        sbits[0] = 0;
-        sbits[1] = 0;
+    // publish stats for the host-side completion of the shift/scale tuple; the block reduction
+    // must run with every thread active, so it is called outside the guard.
+    const float raw_next_input_max = block_reduce_max(local_cand);
+    if (threadIdx.x == 0) {
+        stats_out[0] = w_max;
+        stats_out[1] = raw_next_input_max;
     }
 }
 
@@ -1442,19 +1429,19 @@ extern "C" {
         cast_int_to_float(input,output,len);
     }
 
-    // Must be launched with cudaLaunchCooperativeKernel (see crate::cuda::CooperativeKernel).
+    // Must be launched with a single block of 1024 threads (see QuantizingLinearLayer::launch_config).
     __global__ void quantizing_linear_layer_float_to_int8(const float *units, const float *bias, int8_t *qunits, int8_t *qbias,
-                                                 float *scratch, float *stats_out,
+                                                 float *stats_out,
                                                  const size_t ni, const size_t no,
                                                  const float input_max, const float lim) {
-        quantize_layer(units,bias,qunits,qbias,scratch,stats_out,ni,no,input_max,lim);
+        quantize_layer(units,bias,qunits,qbias,stats_out,ni,no,input_max,lim);
     }
 
-    // Must be launched with cudaLaunchCooperativeKernel (see crate::cuda::CooperativeKernel).
+    // Must be launched with a single block of 1024 threads (see QuantizingLinearLayer::launch_config).
     __global__ void quantizing_linear_layer_float_to_int16(const float *units, const float *bias, int16_t *qunits, int16_t *qbias,
-                                                  float *scratch, float *stats_out,
+                                                  float *stats_out,
                                                   const size_t ni, const size_t no,
                                                   const float input_max, const float lim) {
-        quantize_layer(units,bias,qunits,qbias,scratch,stats_out,ni,no,input_max,lim);
+        quantize_layer(units,bias,qunits,qbias,stats_out,ni,no,input_max,lim);
     }
 }

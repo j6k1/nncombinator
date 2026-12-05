@@ -75,7 +75,7 @@ fn class_data(seed: u64) -> (Vec<Arr<i8,NI>>, Vec<usize>) {
 #[test]
 fn test_gpu_quantized_training_end_to_end() {
     // proves the whole quantized chain runs on DeviceGpu: QuantizedInputLayer (H2D of i8),
-    // two QuantizedLinearLayers (WMMA forward + cooperative requantization per batch), an i8
+    // two QuantizedLinearLayers (WMMA forward + single-block requantization per batch), an i8
     // ReLu activation layer, Dequantize -> SoftMax -> output in f32, with the existing f32
     // AdamW optimizer. Learning a 4-class separable pattern is asserted loosely because the
     // cuBLAS reduction order differs from the CPU reference at the bit level.

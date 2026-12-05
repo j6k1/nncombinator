@@ -19,8 +19,6 @@ use crate::cuda::{AsConstKernelPtr, AsCudaMutPtr, AsCudaPtr, AsCudaReadOnlyPtr, 
 #[cfg(feature = "cuda")]
 use crate::cuda::{Kernel, MemoryMoveTo, WriteMemory};
 #[cfg(feature = "cuda")]
-use crate::cuda::CooperativeKernel;
-#[cfg(feature = "cuda")]
 use crate::cuda::allocator::CudaAllocator;
 #[cfg(feature = "cuda")]
 use crate::cuda::kernel::device::{AddBias, AddBiasArgs, AddBiasBatch, AddBiasBatchArgs, DiffLinearForward, DiffLinearForwardArgs, ForwardLinear, ForwardLinearArgs, ForwardQuantizedLinear, ForwardQuantizedLinearArgs, ForwardQuantizedLinearBatch, ForwardQuantizedLinearBatchArgs, LinearGradient, LinearGradientArgs, ReduceLinearBatch, ReduceLinearBatchArgs};
@@ -1289,7 +1287,7 @@ impl<I,A,const NI: usize, const NO: usize> DeviceQuantizedLinearQuantization<i8,
           CudaTensor2dPtr<f32,A,NI,NO>: ReadMemory<f32> + WriteMemory<f32>,
           [();NI]: TensorSize,
           [();NO]: TensorSize {
-    /// One cooperative launch quantizes units and bias on-device (row-major is kept, unlike the
+    /// One single-block launch quantizes units and bias on-device (row-major is kept, unlike the
     /// CPU reference which transposes to column-major); only `w_max` and `raw_next_input_max`
     /// come back to the host so the shift/scale tuple completes with exactly the CPU formula of
     /// `DeviceQuantizedLinearQuantization::quantization` in this module.
@@ -1300,11 +1298,10 @@ impl<I,A,const NI: usize, const NO: usize> DeviceQuantizedLinearQuantization<i8,
 
         let qunits = CudaTensor2dPtr::<i8,A,NI,NO>::new(alloc)?;
         let qbias = CudaTensor1dPtr::<i8,A,NO>::new(alloc)?;
-        let scratch = CudaTensor1dPtr::<f32,A,4>::new(alloc)?;
         let stats = CudaTensor1dPtr::<f32,A,4>::new(alloc)?;
 
         // the kernel clamps to +-lim and divides by w_max / lim internally, with lim = W::max_value() (i8 -> 127)
-        let mut args = QuantizingLinearLayerArgs::<'_,f32,i8,A,NI,NO>::new(units,bias,qunits,qbias,scratch,stats,input_max,i8::MAX as f32)?;
+        let mut args = QuantizingLinearLayerArgs::<'_,f32,i8,A,NI,NO>::new(units,bias,qunits,qbias,stats,input_max,i8::MAX as f32);
 
         let mut kernel = QuantizingLinearLayer::<'_,f32,i8,A,NI,NO>::new();
 

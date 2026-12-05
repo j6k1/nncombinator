@@ -181,9 +181,10 @@ fn test_gpu_quantized_chain_stage_trace() {
 }
 
 /// A layer calls device.quantization() once per training step on the same persistent f32 units.
-/// Every call must return byte-identical quantized weights for unchanged inputs: the cooperative
-/// kernel reduces with global atomics and has to reset its scratch slots between launches, so a
-/// stale accumulator would silently collapse every requantization after the first one.
+/// Every call must return byte-identical quantized weights for unchanged inputs: the single-block
+/// kernel keeps all of its reductions in shared memory (no global atomics, no scratch state to
+/// reset), so any leftover accumulator between launches is structurally impossible — this test
+/// still pins that property down end-to-end.
 #[test]
 fn test_gpu_quantized_requantization_is_repeatable() {
     let alloc:&A = &SHARED_MEMORY_POOL.clone();

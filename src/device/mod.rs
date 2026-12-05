@@ -35,7 +35,7 @@ use crate::mem::{AsRawSlice};
 use crate::error::{DeviceError};
 use crate::layer::BatchSize;
 #[cfg(feature = "cuda")]
-use crate::cuda::{AsCudaMutPtr, AsMutPtr, AsPtr, CudaPtr, CudaTensor1dPtr, CudaTensor1dPtrView, CudaVecView, DataTypeInfo, Kernel, MemorySize};
+use crate::cuda::{AsCudaMutPtr, AsMutPtr, AsPtr, CudaPtr, CudaTensor1dPtr, CudaTensor1dPtrView, CudaVecView, Kernel, MemorySize};
 #[cfg(feature = "cuda")]
 use crate::cuda::allocator::CudaAllocator;
 #[cfg(feature = "cuda")]
@@ -262,7 +262,7 @@ impl<U,A> Device<U> for DeviceGpu<A>
 }
 #[cfg(feature = "cuda")]
 impl<U,T,A,const N:usize> DeviceReduce<T,CudaTensor1dPtr<U,A,N>,U,N> for DeviceGpu<A>
-    where U: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo,
+    where U: Default + Clone + Copy + Debug + Send + Sync + 'static,
           T: BatchSize,
           A: CudaAllocator + 'static,
           [();N]: TensorSize,

@@ -20,8 +20,6 @@ use crate::cuda::{AsConstKernelPtr, AsKernelPtr, CudaTensor1dPtr, CudaVec, Write
 #[cfg(feature = "cuda")]
 use crate::cuda::allocator::CudaAllocator;
 #[cfg(feature = "cuda")]
-use crate::cuda::DataTypeInfo;
-#[cfg(feature = "cuda")]
 use crate::device::{DeviceGpu, DeviceAllocator};
 use crate::quantization::Quantizable;
 
@@ -251,7 +249,7 @@ impl<T,const N:usize> OutputTensorSize<N> for Arr<T,N>
 }
 #[cfg(feature = "cuda")]
 impl<T,A,const N:usize> ToCuda<T,A> for Arr<T,N>
-    where T: Debug + Default + Clone + Copy + Send + Sync + 'static + DataTypeInfo,
+    where T: Debug + Default + Clone + Copy + Send + Sync + 'static,
           A: CudaAllocator + 'static,
           CudaPtr<T,A>: WriteMemory<T>,
           CudaTensor1dPtr<T,A,N>: AsCudaMutPtr<Pointee=T,Allocator=A>,
@@ -268,7 +266,7 @@ impl<T,A,const N:usize> ToCuda<T,A> for Arr<T,N>
 }
 #[cfg(feature = "cuda")]
 impl<'a,T,A,const N:usize> ToCuda<T,A> for &'a Arr<T,N>
-    where T: Debug + Default + Clone + Copy + Send + Sync + 'static + DataTypeInfo,
+    where T: Debug + Default + Clone + Copy + Send + Sync + 'static,
           A: CudaAllocator + 'static,
           CudaPtr<T,A>: WriteMemory<T>,
           CudaTensor1dPtr::<T,A,N>: AsCudaMutPtr<Pointee=T,Allocator=A>,
@@ -1773,7 +1771,7 @@ impl<U,const N:usize> TryFrom<Vec<U>> for SerializedVec<U,Arr<U,N>> where U: Def
 }
 #[cfg(feature = "cuda")]
 impl<U,T,A> ToCuda<U,A> for SerializedVec<U,T>
-    where U: Default + Clone + Copy + Debug + Send + Sync + DataTypeInfo + 'static,
+    where U: Default + Clone + Copy + Debug + Send + Sync + 'static,
           T: Debug,
           A: CudaAllocator + 'static,
           CudaPtr<U,A>: WriteMemory<U>,
@@ -1796,7 +1794,7 @@ impl<U,T,A> ToCuda<U,A> for SerializedVec<U,T>
 }
 #[cfg(feature = "cuda")]
 impl<'a,U,T,A> ToCuda<U,A> for &'a SerializedVec<U,T>
-    where U: Default + Clone + Copy + Debug + Send + Sync + DataTypeInfo + 'static + AsMutPtr<U>,
+    where U: Default + Clone + Copy + Debug + Send + Sync + 'static + AsMutPtr<U>,
           A: CudaAllocator + 'static,
           CudaPtr<U,A>: WriteMemory<U>,
           for<'b> T: Debug + Default + SliceSize + AsRawSlice<U> + MakeView<'b,U> + MakeViewMut<'b,U> + ToCuda<U,A>,

@@ -17,7 +17,7 @@ use crate::cast::Assume;
 #[cfg(feature = "cuda")]
 use crate::cuda::{AsConstKernelPtr, AsCudaMutPtr, AsCudaPtr, AsCudaReadOnlyPtr, AsCudaView, AsKernelPtr, AsMutPtr, AsPtr, CudaMutPtr, CudaPtr, CudaTensor1dPtr, CudaTensor1dPtrView, CudaTensor2dPtr, CudaVec, CudaVecView, CudaView, MemorySize, MemoryType, ReadMemory};
 #[cfg(feature = "cuda")]
-use crate::cuda::{DataTypeInfo, Kernel, MemoryMoveTo, WriteMemory};
+use crate::cuda::{Kernel, MemoryMoveTo, WriteMemory};
 #[cfg(feature = "cuda")]
 use crate::cuda::CooperativeKernel;
 #[cfg(feature = "cuda")]
@@ -1633,7 +1633,7 @@ impl<'a,U,const NI:usize,const NO:usize> DeviceDiffLinear<'a,U,DiffArr<U,NI>,Arr
 }
 #[cfg(feature = "cuda")]
 impl<'a,U,A,const NI:usize,const NO:usize> DeviceDiffLinear<'a,U,DiffArr<U,NI>,CudaTensor2dPtr<U,A,NI,NO>,NI,NO> for DeviceGpu<A>
-    where U: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo,
+    where U: Default + Clone + Copy + Debug + Send + Sync + 'static,
           A: CudaAllocator + 'static,
           CudaPtr<U,A>: WriteMemory<U>,
           CudaPtr<usize,A>: WriteMemory<usize>,

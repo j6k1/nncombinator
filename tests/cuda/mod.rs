@@ -7,6 +7,8 @@ mod cublas;
 mod bridge;
 mod scale;
 mod quantized_linear;
+mod quantized_training;
+mod quantized_trace;
 
 #[test]
 fn test_cudamemorypoolptr_with_initializer_zeros() {

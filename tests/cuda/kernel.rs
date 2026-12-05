@@ -6,6 +6,7 @@ use nncombinator::cuda::{CudaTensor1dPtr, CudaTensor1dPtrView, CudaTensor2dPtr, 
 use nncombinator::cuda::allocator::{DeviceAlloc, MemoryPoolAllocator};
 use nncombinator::cuda::kernel::device::{ForwardLinearBatch, ForwardLinearBatchArgs, BackwardLinearBatch, BackwardLinearBatchArgs, LinearGradientBatch, LinearGradientBatchArgs, ReduceLinearBatchArgs, ReduceLinearBatch, ForwardQuantizedLinearBatch, ForwardQuantizedLinearBatchArgs, ForwardQuantizedLinear, ForwardQuantizedLinearArgs};
 use nncombinator::cuda::kernel::quantization::{DequantizingScalar, DequantizingScalarArgs, QuantizingLinearLayer, QuantizingLinearLayerArgs, QuantizingScalar, QuantizingScalarArgs};
+use nncombinator::cuda::kernel::activation::{ActivationBackwardArgs, ActivationBatchBackwardArgs, ActivationBatchForwardArgs, ActivationForwardArgs, ReLuBackward, ReLuBatchBackward, ReLuBatchForward, ReLuForward};
 use nncombinator::cuda::CooperativeKernel;
 use nncombinator::device::{DeviceCpu, DeviceReduce};
 use rand::Rng;
@@ -611,4 +612,135 @@ fn test_kernel_quantizing_linear_layer_matches_cpu() {
     // 512x640 forces many grid-stride iterations through the fixed 8 x 256 cooperative grid.
     quantizing_linear_layer_case::<17,29>();
     quantizing_linear_layer_case::<512,640>();
+}
+
+#[test]
+fn test_kernel_relu_int8_forward_matches_cpu() {
+    // single tensor: N=1031 crosses the 1024 thread block boundary; the pattern walks the whole
+    // [-128, 127] range so zero, both signs and both extremes are exercised.
+    const NR: usize = 1031;
+
+    let alloc:&A = &SHARED_MEMORY_POOL;
+
+    let data: Vec<i8> = (0..NR).map(|i| (((i * 37) % 256) as i32 - 128) as i8).collect();
+    let expected: Vec<i8> = data.iter().map(|&v| if v > 0 { v } else { 0 }).collect();
+
+    let mut d_in = CudaTensor1dPtr::<i8,A,NR>::new(alloc).unwrap();
+    d_in.memcpy(data.as_ptr(),NR).unwrap();
+
+    let input_view = CudaTensor1dPtrView::<i8,NR>::from(&d_in);
+
+    let output = CudaTensor1dPtr::<i8,A,NR>::new(alloc).unwrap();
+
+    let mut args = ActivationForwardArgs::<'_,i8,A,NR>::new(&input_view, output);
+
+    let mut kernel = ReLuForward::<'_,i8,A,NR>::new();
+
+    kernel.launch(&mut args).unwrap();
+
+    assert_eq!(expected,args.output.read_to_vec().unwrap(),"relu int8 single forward mismatch");
+
+    // mini-batch: rows use different phases, N=257 leaves partial blocks in both grid dimensions.
+    const NR2: usize = 257;
+    const BATCH_R: usize = 5;
+
+    let flat: Vec<i8> = (0..BATCH_R * NR2)
+        .map(|k| {
+            let b = k / NR2;
+            (((k + b * 61) * 43 % 256) as i32 - 128) as i8
+        }).collect();
+
+    let expected_batch: Vec<i8> = flat.iter().map(|&v| if v > 0 { v } else { 0 }).collect();
+
+    let mut d_flat = CudaVec::<i8,CudaTensor1dPtr<i8,A,NR2>,A>::new(BATCH_R,alloc).unwrap();
+    { let mut p = d_flat.as_cuda_mut_ptr(); p.memcpy(flat.as_ptr(),flat.len()).unwrap(); }
+
+    let input_batch_view = CudaVecView::<i8,CudaTensor1dPtrView<i8,NR2>>::try_from(&d_flat).unwrap();
+
+    let output_batch = CudaVec::<i8,CudaTensor1dPtr<i8,A,NR2>,A>::new(BATCH_R,alloc).unwrap();
+
+    let mut args = ActivationBatchForwardArgs::<'_,i8,A,NR2>::new(&input_batch_view, output_batch, BATCH_R);
+
+    let mut kernel = ReLuBatchForward::<'_,i8,A,NR2>::new();
+
+    kernel.launch(&mut args).unwrap();
+
+    assert_eq!(expected_batch,args.output.read_to_vec().unwrap(),"relu int8 batch forward mismatch");
+
+    println!("relu_int8 forward: single {} + batch {}x{} exact",NR,BATCH_R,NR2);
+}
+
+#[test]
+fn test_kernel_relu_int8_backward_matches_cpu() {
+    // derive is a pure mask on o (u is accepted but unused by the kernel), so loss bytes must
+    // pass through exactly where o > 0 and vanish elsewhere.
+    const NR: usize = 517;
+
+    let alloc:&A = &SHARED_MEMORY_POOL;
+
+    let o_data: Vec<i8> = (0..NR).map(|i| (((i * 97) % 256) as i32 - 128) as i8).collect();
+    let loss_data: Vec<i8> = (0..NR).map(|i| (((i * 29) % 197) as i32 - 98) as i8).collect();
+    let expected: Vec<i8> = o_data.iter().zip(loss_data.iter())
+        .map(|(&o,&l)| if o > 0 { l } else { 0 }).collect();
+
+    let mut d_o = CudaTensor1dPtr::<i8,A,NR>::new(alloc).unwrap();
+    d_o.memcpy(o_data.as_ptr(),NR).unwrap();
+
+    // u is not read by relu_backward; feed a copy of o to keep the argument list valid.
+    let mut d_u = CudaTensor1dPtr::<i8,A,NR>::new(alloc).unwrap();
+    d_u.memcpy(o_data.as_ptr(),NR).unwrap();
+
+    let mut d_loss = CudaTensor1dPtr::<i8,A,NR>::new(alloc).unwrap();
+    d_loss.memcpy(loss_data.as_ptr(),NR).unwrap();
+
+    let o_view = CudaTensor1dPtrView::<i8,NR>::from(&d_o);
+    let u_view = CudaTensor1dPtrView::<i8,NR>::from(&d_u);
+    let loss_view = CudaTensor1dPtrView::<i8,NR>::from(&d_loss);
+
+    let output = CudaTensor1dPtr::<i8,A,NR>::new(alloc).unwrap();
+
+    let mut args = ActivationBackwardArgs::<'_,i8,A,NR>::new(&o_view,&u_view,&loss_view, output);
+
+    let mut kernel = ReLuBackward::<'_,i8,A,NR>::new();
+
+    kernel.launch(&mut args).unwrap();
+
+    assert_eq!(expected,args.output.read_to_vec().unwrap(),"relu int8 single backward mismatch");
+
+    // mini-batch mirror of the same mask semantics.
+    const NR2: usize = 613;
+    const BATCH_R: usize = 7;
+
+    let o_flat: Vec<i8> = (0..BATCH_R * NR2).map(|k| (((k * 59) % 256) as i32 - 128) as i8).collect();
+    let loss_flat: Vec<i8> = (0..BATCH_R * NR2).map(|k| (((k * 71) % 251) as i32 - 125) as i8).collect();
+
+    let expected_batch: Vec<i8> = o_flat.iter().zip(loss_flat.iter())
+        .map(|(&o,&l)| if o > 0 { l } else { 0 }).collect();
+
+    let mut d_o_batch = CudaVec::<i8,CudaTensor1dPtr<i8,A,NR2>,A>::new(BATCH_R,alloc).unwrap();
+    { let mut p = d_o_batch.as_cuda_mut_ptr(); p.memcpy(o_flat.as_ptr(),o_flat.len()).unwrap(); }
+
+    let mut d_u_batch = CudaVec::<i8,CudaTensor1dPtr<i8,A,NR2>,A>::new(BATCH_R,alloc).unwrap();
+    { let mut p = d_u_batch.as_cuda_mut_ptr(); p.memcpy(o_flat.as_ptr(),o_flat.len()).unwrap(); }
+
+    let mut d_loss_batch = CudaVec::<i8,CudaTensor1dPtr<i8,A,NR2>,A>::new(BATCH_R,alloc).unwrap();
+    { let mut p = d_loss_batch.as_cuda_mut_ptr(); p.memcpy(loss_flat.as_ptr(),loss_flat.len()).unwrap(); }
+
+    let o_batch_view = CudaVecView::<i8,CudaTensor1dPtrView<i8,NR2>>::try_from(&d_o_batch).unwrap();
+
+    let u_batch_view = CudaVecView::<i8,CudaTensor1dPtrView<i8,NR2>>::try_from(&d_u_batch).unwrap();
+
+    let loss_batch_view = CudaVecView::<i8,CudaTensor1dPtrView<i8,NR2>>::try_from(&d_loss_batch).unwrap();
+
+    let output_batch = CudaVec::<i8,CudaTensor1dPtr<i8,A,NR2>,A>::new(BATCH_R,alloc).unwrap();
+
+    let mut args = ActivationBatchBackwardArgs::<'_,i8,A,NR2>::new(&o_batch_view,&u_batch_view,&loss_batch_view, output_batch, BATCH_R);
+
+    let mut kernel = ReLuBatchBackward::<'_,i8,A,NR2>::new();
+
+    kernel.launch(&mut args).unwrap();
+
+    assert_eq!(expected_batch,args.output.read_to_vec().unwrap(),"relu int8 batch backward mismatch");
+
+    println!("relu_int8 backward: single {} + batch {}x{} exact",NR,BATCH_R,NR2);
 }

@@ -10,7 +10,7 @@ use crate::device::{Device, DeviceCpu};
 use crate::error::{TrainingError, TypeConvertError};
 use crate::layer::{BatchSize};
 #[cfg(feature = "cuda")]
-use crate::cuda::{AsConstKernelPtr, AsCudaMutPtr, AsMutKernelPtr, CudaMutPtr, CudaPtr, CudaTensor1dPtr, CudaTensor1dPtrView, CudaVec, CudaVecView, DataTypeInfo, Kernel, WriteMemory};
+use crate::cuda::{AsConstKernelPtr, AsCudaMutPtr, AsMutKernelPtr, CudaMutPtr, CudaPtr, CudaTensor1dPtr, CudaTensor1dPtrView, CudaVec, CudaVecView, Kernel, WriteMemory};
 #[cfg(feature = "cuda")]
 use crate::cuda::allocator::CudaAllocator;
 #[cfg(feature = "cuda")]
@@ -131,7 +131,7 @@ impl<U> LossFunction<U> for Mse<U>
 impl<'a,U,I,A,const N:usize> LossFunctionLinear<'a,U,I,DeviceGpu<A>,N> for Mse<U>
     where U: Default + Clone + Copy + Debug + FromPrimitive +
              Sub<Output=U> + Mul<Output=U> + Div<Output=U> +
-             Send + Sync + 'static + DataTypeInfo,
+             Send + Sync + 'static,
           I: 'a,
           DeviceGpu<A>: Device<U>,
           CudaPtr<U,A>: WriteMemory<U>,
@@ -160,7 +160,7 @@ impl<'a,U,I,A,const N:usize> LossFunctionLinear<'a,U,I,DeviceGpu<A>,N> for Mse<U
 impl<'a,U,I,A,const N:usize> BatchLossFunctionLinear<'a,U,I,DeviceGpu<A>,N> for Mse<U>
     where U: Default + Clone + Copy + Debug + FromPrimitive +
              Sub<Output=U> + Mul<Output=U> + Div<Output=U> +
-             Send + Sync + 'static + DataTypeInfo,
+             Send + Sync + 'static,
           I: 'a,
           A: CudaAllocator + 'a,
           DeviceGpu<A>:  Device<U>,
@@ -223,7 +223,7 @@ impl<'a,U,I,A,const N:usize> LossFunctionLinear<'a,U,I,DeviceGpu<A>,N> for Cross
     where U: Default + Clone + Copy + Debug + FromPrimitive +
              Add<Output=U> + Sub<Output=U> + Mul<Output=U> + Div<Output=U> + Neg<Output=U> +
              One + Max + Ln +
-             Send + Sync + 'static + DataTypeInfo,
+             Send + Sync + 'static,
           I: 'a,
           A: CudaAllocator + 'a,
           DeviceGpu<A>: Device<U>,
@@ -254,7 +254,7 @@ impl<'a,U,I,A,const N:usize> BatchLossFunctionLinear<'a,U,I,DeviceGpu<A>,N> for 
     where U: Default + Clone + Copy + Debug + FromPrimitive +
              Add<Output=U> + Sub<Output=U> + Mul<Output=U> + Div<Output=U> + Neg<Output=U> +
              One + Max + Ln +
-             Send + Sync + 'static + DataTypeInfo,
+             Send + Sync + 'static,
           I: 'a,
           A: CudaAllocator + 'a,
           DeviceGpu<A>:  Device<U>,
@@ -317,7 +317,7 @@ impl<U> LossFunction<U> for CrossEntropyMulticlass<U>
 impl<'a,U,I,A,const N:usize> LossFunctionLinear<'a,U,I,DeviceGpu<A>,N> for CrossEntropyMulticlass<U>
     where U: Default + Clone + Copy + Debug + FromPrimitive +
              Add<Output=U> + Sub<Output=U> + Mul<Output=U> + Div<Output=U> + Neg<Output=U> +
-             One + Max + Ln +Send + Sync + 'static + DataTypeInfo,
+             One + Max + Ln +Send + Sync + 'static,
           I: 'a,
           DeviceGpu<A>: Device<U>,
           for<'b> A: CudaAllocator + 'b,
@@ -345,7 +345,7 @@ impl<'a,U,I,A,const N:usize> LossFunctionLinear<'a,U,I,DeviceGpu<A>,N> for Cross
 impl<'a,U,I,A,const N:usize> BatchLossFunctionLinear<'a,U,I,DeviceGpu<A>,N> for CrossEntropyMulticlass<U>
     where U: Default + Clone + Copy + Debug + FromPrimitive +
              Add<Output=U> + Sub<Output=U> + Mul<Output=U> + Div<Output=U> + Neg<Output=U> +
-             One + Max + Ln + Send + Sync + 'static + DataTypeInfo,
+             One + Max + Ln + Send + Sync + 'static,
           I: 'a,
           A: CudaAllocator + 'a,
           DeviceGpu<A>:  Device<U>,

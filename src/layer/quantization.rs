@@ -4,11 +4,9 @@ use std::fmt::Debug;
 use std::marker::PhantomData;
 use std::ops::Deref;
 use std::str::FromStr;
-use crate::arr::{MakeView, MakeViewMut, SliceSize};
 use crate::device::Device;
 use crate::error::{ModelLoadError, EvaluateError, LayerInstantiationError, PersistenceError, TrainingError};
 use crate::layer::{BackwardAll, BatchBackward, BatchDataType, BatchForward, BatchForwardBase, BatchPreTrain, BatchPreTrainBase, ContinueForward, ForwardAll, ForwardDiff, PartialForward, PreTrain, UpdateWeight, OnStep, PersistProgress, InputTensorScalar, OutputTensorScalar, InputScale, Bridge, BatchBridge, PreTrainBase, BatchSize, BackwardBase, BatchBackwardBase, BridgeBase, BridgeRepr, BatchBridgeRepr, Quantization};
-use crate::mem::AsRawSlice;
 use crate::persistence::{Linear, LinearPersistence, Persistence, Specialized, TextFilePersistence, TextRecord};
 use crate::{Cons, Stack};
 use crate::device::bridge::DeviceBridge;
@@ -424,7 +422,6 @@ impl<U,SO,P,I,PI,CI,D> BatchBackward<SO> for DequantizeLayer<U, SO, P, I, PI, CI
           <CI as BatchDataType>::Type: Debug,
           <I as BatchDataType>::Type: Debug,
           for<'a> <CI as BatchDataType>::Type: Debug,
-          for<'a> CI: Debug + SliceSize + AsRawSlice<SO> + MakeView<'a,SO> + MakeViewMut<'a,SO> + 'static,
           I: Debug + Send + Sync + BatchDataType,
           <PI as BatchDataType>::Type: BatchSize + Debug + 'static,
           <CI as BatchDataType>::Type: BatchSize + Debug + 'static,

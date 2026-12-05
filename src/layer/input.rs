@@ -656,7 +656,7 @@ impl<U,O,LI,D,const M: usize,const N:usize> BackwardBase for QuantizedInputLayer
     where U: Default + Clone + Copy + Debug + Send + Sync + 'static,
           O: Debug + BatchDataType + Send + Sync + 'static,
           LI: Debug,
-          D: Device<U> + DeviceInput<U,O> + DeviceInput<f32,O>,
+          D: Device<U> + DeviceInput<U,O>,
           <O as BatchDataType>::Type: Debug + 'static {
     type LossInputScalar = f32;
     type LossInput = LI;
@@ -665,7 +665,7 @@ impl<U,O,LI,D,const M: usize,const N:usize> BackwardAll<f32> for QuantizedInputL
     where U: Default + Clone + Copy + Debug + Send + Sync + 'static,
           O: Debug + BatchDataType + Send + Sync + 'static,
           LI: Debug,
-          D: Device<U> + DeviceInput<U,O> + DeviceInput<f32,O>,
+          D: Device<U> + DeviceInput<U,O>,
           <O as BatchDataType>::Type: Debug + 'static {
     type LossOutput = LI;
 
@@ -729,7 +729,7 @@ impl<U,O,LI,D,const M: usize,const N:usize> BatchBackwardBase for QuantizedInput
     where U: Default + Clone + Copy + Debug + Send + Sync + 'static,
           O: Debug + BatchDataType + Send + Sync + 'static,
           LI: Debug + BatchDataType,
-          D: Device<U> + DeviceInput<U,O> + DeviceInput<f32,O>,
+          D: Device<U> + DeviceInput<U,O>,
           <LI as BatchDataType>::Type: Debug,
           <O as BatchDataType>::Type: Debug + 'static {
     type BatchLossInput = <LI as BatchDataType>::Type;
@@ -739,7 +739,7 @@ impl<U,O,LI,D,const M: usize,const N:usize> BatchBackward<f32> for QuantizedInpu
     where U: Default + Clone + Copy + Debug + Send + Sync + 'static,
           O: Debug + BatchDataType + Send + Sync + 'static,
           LI: Debug + BatchDataType,
-          D: Device<U> + DeviceInput<U,O> + DeviceInput<f32,O>,
+          D: Device<U> + DeviceInput<U,O>,
           <LI as BatchDataType>::Type: Debug,
           <O as BatchDataType>::Type: Debug + 'static {
     fn batch_backward(&mut self, input: Self::BatchLossInput, _: Self::BatchOutStack)

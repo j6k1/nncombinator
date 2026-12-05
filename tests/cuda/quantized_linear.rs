@@ -88,6 +88,62 @@ fn forward_reference(qin:&[i8], qunits_row:&[i8], qbias:&[i8], shift:usize) -> V
     out
 }
 
+/// generalized host port of quantization() for arbitrary dims (used by the large-magnitude case)
+fn quant_reference_g(units:&[f32], bias:&[f32], input_scale:f32, input_max:f32, ni:usize, no:usize) -> (f32,usize,f32,f32,Vec<i8>,Vec<i8>) {
+    let w_max = units.iter().fold(0.0f32, |acc,&w| acc.max(w.abs()));
+
+    let scale = w_max / i8::MAX as f32;
+
+    let qunits: Vec<i8> = units.iter()
+        .map(|&w| (w / scale).round().clamp(-i8::MAX as f32,i8::MAX as f32) as i8)
+        .collect();
+
+    let qbias: Vec<i8> = bias.iter()
+        .map(|&b| (b / scale).round().clamp(-i8::MAX as f32,i8::MAX as f32) as i8)
+        .collect();
+
+    let mut raw_next_input_max = 0.0f32;
+
+    for o in 0..no {
+        let ws = (0..ni).fold(0.0f32, |acc,i| acc + qunits[i * no + o].abs() as f32) / (ni as f32).sqrt();
+
+        let o_raw = ws * input_max + qbias[o].abs() as f32;
+
+        if o_raw > raw_next_input_max {
+            raw_next_input_max = o_raw;
+        }
+    }
+
+    let shift = (raw_next_input_max / i8::MAX as f32).max(1.0).log2().ceil() as usize;
+
+    let next_input_max = raw_next_input_max / (1usize << shift) as f32;
+
+    let scale = input_scale / scale / (1usize << shift) as f32;
+
+    (1. / scale,shift,scale,next_input_max,qunits,qbias)
+}
+
+/// saturating reference forward (the kernel clamps to [-128,127] instead of wrapping) for dims beyond the consts above
+fn forward_reference_g(qin:&[i8], qunits_row:&[i8], qbias:&[i8], shift:usize, ni:usize, no:usize) -> Vec<i8> {
+    let mut out = Vec::with_capacity(no);
+
+    for o in 0..no {
+        let mut acc:i32 = 0;
+
+        for i in 0..ni {
+            acc += qin[i] as i32 * qunits_row[i * no + o] as i32;
+        }
+
+        acc += qbias[o] as i32;
+
+        let shifted = acc >> shift;
+
+        out.push(shifted.clamp(-128,127) as i8);
+    }
+
+    out
+}
+
 #[test]
 fn test_device_gpu_quantized_linear_quantization_matches_cpu() {
     // device-level trait check: one cooperative launch + host-side formula completion must equal
@@ -263,4 +319,96 @@ fn test_device_gpu_quantized_linear_batch_forward_matches_cpu() {
     assert_eq!(expected,out_gpu.read_to_vec().unwrap(),"GPU quantized batch forward mismatch vs CPU reference");
 
     println!("device gpu quantized batch forward: {} rows x {}x{} shift={} exact",BATCH,NI,NO,shift);
+}
+
+#[test]
+fn test_device_gpu_quantized_linear_batch_forward_e2e_magnitudes() {
+    // same data regime as the end-to-end training net (inputs around +-100 in i8, weights
+    // ~N(0,sqrt(2/64)), 32 rows): verifies quantization(), batch WMMA forward and saturation
+    // at those magnitudes agree with an independent saturating host port.
+    const NI2: usize = 64;
+    const NO2: usize = 48;
+    const B2: usize = 32;
+
+    struct Lcg(u64);
+    impl Lcg {
+        fn next(&mut self) -> u64 {
+            let mut x = self.0;
+            x ^= x >> 12; x ^= x << 25; x ^= x >> 27;
+            self.0 = x;
+            x.wrapping_mul(0x2545F4914F6CDD1D)
+        }
+        fn signed(&mut self, span: i32) -> i32 {
+            (self.next() % ((span * 2 + 1) as u64)) as i32 - span
+        }
+    }
+
+    let alloc:&A = &SHARED_MEMORY_POOL;
+
+    let device_gpu = DeviceGpu::<A>::new(alloc).unwrap();
+
+    let mut rng = Lcg(0xB592_9B71_BB8C_DF63);
+
+    // weights ~ +-0.18 like N(0, sqrt(2/64)); bias zero (matches the E2E init closure)
+    let units: Vec<f32> = (0..NI2 * NO2).map(|_| rng.signed(180) as f32 / 1000.0).collect();
+    let bias: Vec<f32> = vec![0.0;NO2];
+
+    // class-mean-like dense inputs: per-row base pattern in +-100 plus +-14 noise, clamped to i8
+    let mut batch_ref = Vec::with_capacity(NI2 * B2);
+
+    for _b in 0..B2 {
+        let base: Vec<i32> = (0..NI2).map(|_| rng.signed(100)).collect();
+        for j in 0..NI2 {
+            batch_ref.push((base[j] + rng.signed(14)).clamp(-127,127) as i8);
+        }
+    }
+
+    let mut d_units = CudaTensor2dPtr::<f32,A,NI2,NO2>::new(alloc).unwrap();
+    d_units.memcpy(units.as_ptr(),NI2 * NO2).unwrap();
+
+    let mut d_bias = CudaTensor1dPtr::<f32,A,NO2>::new(alloc).unwrap();
+    d_bias.memcpy(bias.as_ptr(),NO2).unwrap();
+
+    // same input_scale/input_max the QuantizedInputLayer feeds (scale 1.0, M=127)
+    let (_,shift,scale,nim,qunits,qbias) =
+        <DeviceGpu<A> as DeviceQuantizedLinearQuantization<i8,i8,CudaTensor2dPtr<f32,A,NI2,NO2>,CudaTensor1dPtr<f32,A,NO2>,CudaTensor1dPtr<i8,A,NI2>,NI2,NO2>>
+            ::quantization(&device_gpu,&d_units,&d_bias,1.0,127.0).unwrap();
+
+    let qunits_row = qunits.read_to_vec().unwrap();
+    let qbias_vec = qbias.read_to_vec().unwrap();
+
+    let (shift_r,scale_r,nim_r,qunits_r,qbias_r) = {
+        let (i,sh,sc,nm,q,qb) = quant_reference_g(&units,&bias,1.0,127.0,NI2,NO2);
+        let _ = i;
+        (sh,sc,nm,q,qb)
+    };
+
+    assert_eq!(shift_r,shift,"quantization shift mismatch at e2e magnitudes");
+    assert_eq!(scale_r.to_bits(),scale.to_bits(),"quantization scale mismatch at e2e magnitudes");
+    assert_eq!(nim_r.to_bits(),nim.to_bits(),"next_input_max mismatch at e2e magnitudes");
+    assert_eq!(qunits_r,qunits_row,"qunits mismatch at e2e magnitudes");
+
+    let mut expected = Vec::with_capacity(NO2 * B2);
+
+    for b in 0..B2 {
+        expected.extend_from_slice(&forward_reference_g(&batch_ref[b * NI2..(b + 1) * NI2],&qunits_row,&qbias_vec,shift,NI2,NO2));
+    }
+
+    let mut d_batch = CudaVec::<i8,CudaTensor1dPtr<i8,A,NI2>,A>::new(B2,alloc).unwrap();
+    {
+        let mut ptr = d_batch.as_cuda_mut_ptr();
+        ptr.memcpy(batch_ref.as_ptr(),batch_ref.len()).unwrap();
+    }
+
+    let out_gpu = <DeviceGpu<A> as DeviceQuantizedLinear<i8,i8,CudaTensor2dPtr<f32,A,NI2,NO2>,CudaTensor1dPtr<f32,A,NO2>,CudaTensor1dPtr<i8,A,NI2>,NI2,NO2>>
+        ::batch_forward_linear(&device_gpu,shift,&qbias,&qunits,&d_batch).unwrap();
+
+    let got = out_gpu.read_to_vec().unwrap();
+
+    let zeros = got.iter().filter(|&&v| v == 0).count();
+    let sat = got.iter().filter(|&&v| v == 127 || v == -128).count();
+
+    println!("e2e magnitude batch forward: {} rows x {}x{} shift={} scale={scale} zeros={zeros} saturated={}",B2,NI2,NO2,shift,sat);
+
+    assert_eq!(expected,got,"GPU quantized batch forward mismatch vs saturating host port at e2e magnitudes");
 }

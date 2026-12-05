@@ -14,7 +14,7 @@ use std::ops::{Add, AddAssign, Div, Sub};
 #[cfg(feature = "cuda")]
 use crate::error::{TypeConvertError};
 #[cfg(feature = "cuda")]
-use crate::cuda::{CudaTensor1dPtr, CudaTensor1dPtrView, CudaVec, CudaVecView, DataTypeInfo, Kernel, ToCuda, ReadMemory, WriteMemory, CudaPtr, AsMutPtr, AsCudaPtr};
+use crate::cuda::{CudaTensor1dPtr, CudaTensor1dPtrView, CudaVec, CudaVecView, Kernel, ToCuda, ReadMemory, WriteMemory, CudaPtr, AsMutPtr, AsCudaPtr};
 #[cfg(feature = "cuda")]
 use crate::cuda::allocator::CudaAllocator;
 #[cfg(feature = "cuda")]
@@ -150,7 +150,7 @@ impl<'a,U,const N:usize> DeviceLinearOutput<'a,U,N> for DeviceCpu
 impl<'a,U,A,const N:usize> DeviceLinearOutput<'a,U,N> for DeviceGpu<A>
     where U: Default + Clone + Copy + Debug + Send + Sync +
              Add<Output=U> + Sub<Output=U> + Div<Output=U> + AddAssign + FromPrimitive + 'static +
-             DataTypeInfo + AsMutPtr<U>,
+             AsMutPtr<U>,
           A: CudaAllocator + 'static,
           DeviceGpu<A>: Device<U>,
           Arr<U,N>: ToCuda<U,A,Output=CudaTensor1dPtr<U,A,N>>,

@@ -16,20 +16,39 @@ __device__ double _exp(double x) {
     return exp(x);
 }
 
-__device__ float _fmax(float a, float b) {
+// _max/_min are overloaded so the activation templates work natively for every
+// instantiated scalar type: float/double keep IEEE semantics, int8_t/int16_t use
+// integer comparison without ever promoting through floating point.
+__device__ float _max(float a, float b) {
     return std::fmax(a,b);
 }
 
-__device__ double _fmax(double a, double b) {
+__device__ double _max(double a, double b) {
     return std::fmax(a,b);
 }
 
-__device__ float _fmin(float a, float b) {
+__device__ int8_t _max(int8_t a, int8_t b) {
+    return a > b ? a : b;
+}
+
+__device__ int16_t _max(int16_t a, int16_t b) {
+    return a > b ? a : b;
+}
+
+__device__ float _min(float a, float b) {
     return std::fmin(a,b);
 }
 
-__device__ double _fmin(double a, double b) {
+__device__ double _min(double a, double b) {
     return std::fmin(a,b);
+}
+
+__device__ int8_t _min(int8_t a, int8_t b) {
+    return a < b ? a : b;
+}
+
+__device__ int16_t _min(int16_t a, int16_t b) {
+    return a < b ? a : b;
 }
 
 __device__ float _sqrt(float x) {
@@ -101,7 +120,7 @@ __device__ void relu_forward(const T *input, T *output, const size_t units_len, 
     if (index < units_len && batch_index < batch_size) {
         size_t i = batch_index == 0 ? index : batch_index * units_len + index;
 
-        output[i] = _fmax(input[i],(T)0.0);
+        output[i] = _max(input[i],(T)0.0);
     }
 }
 template<typename T>
@@ -113,7 +132,7 @@ __device__ void clipped_relu_forward(const T *input, const T ceiling, T *output,
     if (index < units_len && batch_index < batch_size) {
         size_t i = batch_index == 0 ? index : batch_index * units_len + index;
 
-        output[i] = _fmin(_fmax(input[i],(T)0.0),ceiling);
+        output[i] = _min(_max(input[i],(T)0.0),ceiling);
     }
 }
 template<typename T>
@@ -125,7 +144,7 @@ __device__ void leaky_relu_forward(const T *input, T *output, const size_t units
     if (index < units_len && batch_index < batch_size) {
         size_t i = batch_index == 0 ? index : batch_index * units_len + index;
 
-        output[i] = _fmax(input[i],(T)0.0) + 0.01 * _fmin(input[i],(T)0.0);
+        output[i] = _max(input[i],(T)0.0) + 0.01 * _min(input[i],(T)0.0);
     }
 }
 template<typename T>
@@ -185,14 +204,14 @@ __device__ void softmax_forward(const T *input, T *output, const size_t units_le
         T alpha = 0.0;
 
         for (size_t i = batch_index * units_len + tid; i < end_block; i += distance) {
-            alpha = _fmax(alpha,input[i]);
+            alpha = _max(alpha,input[i]);
         }
 
-        alpha = _fmax(alpha,__shfl_down_sync(0xffffffff,alpha,16));
-        alpha = _fmax(alpha,__shfl_down_sync(0xffffffff,alpha,8));
-        alpha = _fmax(alpha,__shfl_down_sync(0xffffffff,alpha,4));
-        alpha = _fmax(alpha,__shfl_down_sync(0xffffffff,alpha,2));
-        alpha = _fmax(alpha,__shfl_down_sync(0xffffffff,alpha,1));
+        alpha = _max(alpha,__shfl_down_sync(0xffffffff,alpha,16));
+        alpha = _max(alpha,__shfl_down_sync(0xffffffff,alpha,8));
+        alpha = _max(alpha,__shfl_down_sync(0xffffffff,alpha,4));
+        alpha = _max(alpha,__shfl_down_sync(0xffffffff,alpha,2));
+        alpha = _max(alpha,__shfl_down_sync(0xffffffff,alpha,1));
 
         if (tid_warp == 0) {
             alpha_sdata[tid / 32] = alpha;
@@ -202,17 +221,21 @@ __device__ void softmax_forward(const T *input, T *output, const size_t units_le
         if (tid < 32) {
             alpha = alpha_sdata[tid];
 
-            alpha = _fmax(alpha,__shfl_down_sync(0xffffffff,alpha,16));
-            alpha = _fmax(alpha,__shfl_down_sync(0xffffffff,alpha,8));
-            alpha = _fmax(alpha,__shfl_down_sync(0xffffffff,alpha,4));
-            alpha = _fmax(alpha,__shfl_down_sync(0xffffffff,alpha,2));
-            alpha = _fmax(alpha,__shfl_down_sync(0xffffffff,alpha,1));
+            alpha = _max(alpha,__shfl_down_sync(0xffffffff,alpha,16));
+            alpha = _max(alpha,__shfl_down_sync(0xffffffff,alpha,8));
+            alpha = _max(alpha,__shfl_down_sync(0xffffffff,alpha,4));
+            alpha = _max(alpha,__shfl_down_sync(0xffffffff,alpha,2));
+            alpha = _max(alpha,__shfl_down_sync(0xffffffff,alpha,1));
         }
 
         if (tid == 0) {
             alpha_sdata[0] = alpha;
         }
         __syncthreads();
+
+        // every thread must subtract the SAME block-wide max: keeping the local partial max would
+        // pin each positive channel's numerator at exp(0)=1 and zero its gradient.
+        alpha = alpha_sdata[0];
 
         T sum = 0.0;
 
@@ -1136,6 +1159,14 @@ extern "C" {
     }
 
 	__global__ void relu_backward_double(const double *o, const double *u, const double *loss, double *output, const size_t units_len, const size_t batch_size) {
+        relu_backward(o,u,loss,output,units_len,batch_size);
+    }
+
+	__global__ void relu_forward_int8(const int8_t *input, int8_t *output, const size_t units_len, const size_t batch_size) {
+        relu_forward(input,output,units_len,batch_size);
+    }
+
+	__global__ void relu_backward_int8(const int8_t *o, const int8_t *u, const int8_t *loss, int8_t *output, const size_t units_len, const size_t batch_size) {
         relu_backward(o,u,loss,output,units_len,batch_size);
     }
 

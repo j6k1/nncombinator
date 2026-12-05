@@ -18,7 +18,7 @@ use crate::layer::{BatchSize};
 #[cfg(feature = "cuda")]
 use crate::error::{TypeConvertError};
 #[cfg(feature = "cuda")]
-use crate::cuda::{AsConstKernelPtr, AsCudaMutPtr, AsCudaView, AsKernelPtr, AsMutKernelPtr, CudaMutPtr, CudaPtr, CudaTensor1dPtr, CudaTensor1dPtrView, CudaVec, CudaVecView, CudaView, DataTypeInfo, Kernel, MemorySize, TryClone, WriteMemory};
+use crate::cuda::{AsConstKernelPtr, AsCudaMutPtr, AsCudaView, AsKernelPtr, AsMutKernelPtr, CudaMutPtr, CudaPtr, CudaTensor1dPtr, CudaTensor1dPtrView, CudaVec, CudaVecView, CudaView, Kernel, MemorySize, TryClone, WriteMemory};
 #[cfg(feature = "cuda")]
 use crate::cuda::allocator::CudaAllocator;
 #[cfg(feature = "cuda")]
@@ -341,7 +341,7 @@ impl<'a,U,I,const N:usize> Activation<U,&'a I,Arr<U,N>,DeviceCpu> for Sigmoid<U,
 }
 #[cfg(feature = "cuda")]
 impl<'a,U,I,AC,const N:usize> Activation<U,&'a I,CudaTensor1dPtr<U,AC,N>,DeviceGpu<AC>> for Sigmoid<U,DeviceGpu<AC>>
-    where U: Default + Clone + Copy + Debug + Send + Sync + DataTypeInfo + 'a,
+    where U: Default + Clone + Copy + Debug + Send + Sync + 'a,
           I: BatchDataType + 'a,
           CudaPtr<U,AC>: WriteMemory<U>,
           DeviceGpu<AC>: Device<U>,
@@ -429,7 +429,7 @@ impl<'a,U,const N:usize> BatchActivation<U,SerializedVecView<'a,U,Arr<U,N>>,Seri
 #[cfg(feature = "cuda")]
 impl<'a,U,I,AC,const N:usize> BatchActivation<U,&'a I,CudaVec<U,CudaTensor1dPtr<U,AC,N>,AC>,DeviceGpu<AC>>
     for Sigmoid<U,DeviceGpu<AC>>
-    where U: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo,
+    where U: Default + Clone + Copy + Debug + Send + Sync + 'static,
           I: BatchSize,
           AC: CudaAllocator + 'a,
           DeviceGpu<AC>: Device<U>,
@@ -1285,7 +1285,7 @@ impl<'a,U,I,const N:usize> Activation<U,&'a I,Arr<U,N>,DeviceCpu> for Swish<U,De
 impl<'a,U,I,AC,const N:usize> Activation<U,&'a I,CudaTensor1dPtr<U,AC,N>,DeviceGpu<AC>> for Swish<U,DeviceGpu<AC>>
     where U: Default + Clone + Copy + Debug +
              One + Mul<Output=U> + Div<Output=U> + Add<Output=U> + Neg + FromPrimitive +
-             Send + Sync + 'static + DataTypeInfo,
+             Send + Sync + 'static,
           CudaPtr<U,AC>: WriteMemory<U>,
           DeviceGpu<AC>: Device<U>,
           AC: CudaAllocator + 'a,
@@ -1373,7 +1373,7 @@ impl<'a,U,I,AC,const N:usize> BatchActivation<U,&'a I,CudaVec<U,CudaTensor1dPtr<
     for Swish<U,DeviceGpu<AC>>
     where U: Default + Clone + Copy + Debug +
              One + Mul<Output=U> + Div<Output=U> + Add<Output=U> + Neg +
-                   FromPrimitive + Send + Sync + 'static + DataTypeInfo,
+                   FromPrimitive + Send + Sync + 'static,
           I: BatchSize,
           AC: CudaAllocator + 'a,
           DeviceGpu<AC>: Device<U>,
@@ -1528,7 +1528,7 @@ impl<'a,U,I,const N:usize> Activation<U,&'a I,Arr<U,N>,DeviceCpu> for Tanh<U,Dev
 impl<'a,U,I,AC,const N:usize> Activation<U,&'a I,CudaTensor1dPtr<U,AC,N>,DeviceGpu<AC>> for Tanh<U,DeviceGpu<AC>>
     where U: Default + Clone + Copy + Debug +
              One + ope::Tanh + Mul<Output=U> + Sub<Output=U> +
-             Send + Sync + 'static + DataTypeInfo,
+             Send + Sync + 'static,
           I: BatchDataType + 'a,
           <I as BatchDataType>::Type: BatchSize + 'a,
           CudaPtr<U,AC>: WriteMemory<U>,
@@ -1615,7 +1615,7 @@ impl<'a,U,I,AC,const N:usize> BatchActivation<U,&'a I,CudaVec<U,CudaTensor1dPtr<
     for Tanh<U,DeviceGpu<AC>>
     where U: Default + Clone + Copy + Debug +
              One + ope::Tanh + Mul<Output=U> + Sub<Output=U> +
-             Send + Sync + 'static + DataTypeInfo,
+             Send + Sync + 'static,
           I: BatchSize,
           AC: CudaAllocator + 'a,
           DeviceGpu<AC>: Device<U>,
@@ -1797,7 +1797,7 @@ impl<'a,U,I,AC,const N:usize> Activation<U,&'a I,CudaTensor1dPtr<U,AC,N>,DeviceG
     where U: Default + Clone + Copy + Debug +
              Add<Output=U> + Sub<Output=U> + Mul<Output=U> + Div<Output=U> + Neg<Output=U> +
              Send + Sync + 'static +
-             Max + InitialMaxValue + One + Exp + FromPrimitive + DataTypeInfo,
+             Max + InitialMaxValue + One + Exp + FromPrimitive,
           I: BatchDataType + 'a,
           <I as BatchDataType>::Type: BatchSize + 'a,
           CudaPtr<U,AC>: WriteMemory<U>,
@@ -1892,7 +1892,7 @@ impl<'a,U,I,AC,const N:usize> BatchActivation<U,&'a I,CudaVec<U,CudaTensor1dPtr<
     where U: Default + Clone + Copy + Debug +
              Add<Output=U> + Sub<Output=U> + Mul<Output=U> + Div<Output=U> + Neg<Output=U> +
              Send + Sync + 'static +
-             Max + InitialMaxValue + One + Exp + FromPrimitive + DataTypeInfo,
+             Max + InitialMaxValue + One + Exp + FromPrimitive,
           I: BatchSize,
           AC: CudaAllocator + 'a,
           DeviceGpu<AC>: Device<U>,

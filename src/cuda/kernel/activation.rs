@@ -6,7 +6,7 @@ use std::marker::PhantomData;
 use std::mem;
 use cuda_runtime_sys::dim3;
 use libc::{c_void, size_t};
-use crate::cuda::{AsCudaMutPtr, AsKernelPtr, AsMutKernelPtr, CudaConstPtr, CudaMutPtr, CudaTensor1dPtr, CudaTensor1dPtrView, CudaVec, CudaVecView, DataTypeInfo, Kernel, KernelArgs, KernelLaunchConfig};
+use crate::cuda::{AsCudaMutPtr, AsKernelPtr, AsMutKernelPtr, CudaConstPtr, CudaMutPtr, CudaTensor1dPtr, CudaTensor1dPtrView, CudaVec, CudaVecView, Kernel, KernelArgs, KernelLaunchConfig};
 use crate::cuda::allocator::CudaAllocator;
 
 extern "C" {
@@ -38,6 +38,8 @@ extern "C" {
     fn swish_backward_double(o: *const f64, u: *const f64, loss: *const f64, output: *mut f64, units_len: size_t, batch_size: size_t);
     fn tanh_backward_double(o: *const f64, u: *const f64, loss: *const f64, output: *mut f64, units_len: size_t, batch_size: size_t);
     fn softmax_backward_double(o: *const f64, u: *const f64, loss: *const f64, output: *mut f64, units_len: size_t, batch_size: size_t);
+    fn relu_forward_int8(input: *const i8, output: *mut i8, len: size_t, units_len: size_t);
+    fn relu_backward_int8(o: *const i8, u: *const i8, loss: *const i8, output: *mut i8, units_len: size_t, batch_size: size_t);
 }
 /// Defines the list of passed to the cuda kernel function for the arguments of the activation function.
 pub struct ActivationForwardArgs<'a,T,A,const N:usize>
@@ -452,14 +454,14 @@ impl<'a,T,A,const N:usize> KernelArgs for ClippedReLuBatchBackwardArgs<'a,T,A,N>
 }
 /// Sigmoid activation function implementation
 pub struct SigmoidForward<'a,T,A,const N:usize>
-    where T: Default + Clone + Copy + Debug + Send + Sync + DataTypeInfo + 'a,
+    where T: Default + Clone + Copy + Debug + Send + Sync + 'a,
           A: CudaAllocator + 'a {
     t:PhantomData<T>,
     a:PhantomData<A>,
     l:PhantomData<&'a ()>
 }
 impl<'a,T,A,const N:usize> SigmoidForward<'a,T,A,N>
-    where T: Default + Clone + Copy + Debug + Send + Sync + DataTypeInfo + 'a,
+    where T: Default + Clone + Copy + Debug + Send + Sync + 'a,
           A: CudaAllocator + 'a {
     /// Create a SigmoidForward instance
     pub fn new() -> SigmoidForward<'a,T,A,N> {
@@ -496,14 +498,14 @@ impl<'a,A,const N:usize> Kernel for SigmoidForward<'a,f64,A,N> where A: CudaAllo
 }
 /// Implementation of derivatives of the sigmoid activation function
 pub struct SigmoidBackward<'a,T,A,const N:usize>
-    where T: Default + Clone + Copy + Debug + Send + Sync + DataTypeInfo + 'a,
+    where T: Default + Clone + Copy + Debug + Send + Sync + 'a,
           A: CudaAllocator + 'a {
     t:PhantomData<T>,
     a:PhantomData<A>,
     l:PhantomData<&'a ()>
 }
 impl<'a,T,A,const N:usize> SigmoidBackward<'a,T,A,N>
-    where T: Default + Clone + Copy + Debug + Send + Sync + DataTypeInfo + 'a,
+    where T: Default + Clone + Copy + Debug + Send + Sync + 'a,
           A: CudaAllocator + 'a {
     /// Create a SigmoidBackward instance
     pub fn new() -> SigmoidBackward<'a,T,A,N> {
@@ -540,14 +542,14 @@ impl<'a,A,const N:usize> Kernel for SigmoidBackward<'a,f64,A,N> where A: CudaAll
 }
 /// Implementation of sigmoid activation functions for batch execution
 pub struct SigmoidBatchForward<'a,T,A,const N:usize>
-    where T: Default + Clone + Copy + Debug + Send + Sync + DataTypeInfo + 'a,
+    where T: Default + Clone + Copy + Debug + Send + Sync + 'a,
           A: CudaAllocator + 'a {
     t:PhantomData<T>,
     a:PhantomData<A>,
     l:PhantomData<&'a ()>
 }
 impl<'a,T,A,const N:usize> SigmoidBatchForward<'a,T,A,N>
-    where T: Default + Clone + Copy + Debug + Send + Sync + DataTypeInfo + 'a,
+    where T: Default + Clone + Copy + Debug + Send + Sync + 'a,
           A: CudaAllocator + 'a {
     /// Create a SigmoidForwardForBatch instance
     pub fn new() -> SigmoidBatchForward<'a,T,A,N> {
@@ -590,14 +592,14 @@ impl<'a,A,const N:usize> Kernel for SigmoidBatchForward<'a,f64,A,N>
 }
 /// Implement derivatives of the sigmoid activation function for batch execution
 pub struct SigmoidBatchBackward<'a,T,A,const N:usize>
-    where T: Default + Clone + Copy + Debug + Send + Sync + DataTypeInfo + 'a,
+    where T: Default + Clone + Copy + Debug + Send + Sync + 'a,
           A: CudaAllocator + 'a {
     t:PhantomData<T>,
     a:PhantomData<A>,
     l:PhantomData<&'a ()>
 }
 impl<'a,T,A,const N:usize> SigmoidBatchBackward<'a,T,A,N>
-    where T: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo,
+    where T: Default + Clone + Copy + Debug + Send + Sync + 'static,
           A: CudaAllocator + 'a {
     /// Create a SigmoidBackwardForBatch instance
     pub fn new() -> SigmoidBatchBackward<'a,T,A,N> {
@@ -682,6 +684,20 @@ impl<'a,A,const N:usize> Kernel for ReLuForward<'a,f64,A,N>
         }
     }
 }
+impl<'a,A,const N:usize> Kernel for ReLuForward<'a,i8,A,N>
+    where A: CudaAllocator + 'static,
+          CudaMutPtr<'a,i8,A>: AsMutKernelPtr {
+    const FUNC_PTR: *const c_void = relu_forward_int8 as *const c_void;
+    type Args = ActivationForwardArgs<'a,i8,A,N>;
+
+    fn launch_config(&self, _: &Self::Args) -> KernelLaunchConfig {
+        KernelLaunchConfig {
+            grid_dim: dim3 { x: (N + 1023) as c_uint / 1024, y: 1, z: 1 },
+            block_dim: dim3 { x: 1024, y: 1, z: 1 },
+            shared_memory_size: 0
+        }
+    }
+}
 /// Implementation of derivatives of the ReLu activation function
 pub struct ReLuBackward<'a,T,A,const N:usize>
     where T: Default + Clone + Copy + Debug + Send + Sync + 'static,
@@ -723,6 +739,21 @@ impl<'a,A,const N:usize> Kernel for ReLuBackward<'a,f64,A,N>
           CudaMutPtr<'a,f64,A>: AsMutKernelPtr {
     const FUNC_PTR: *const c_void = relu_backward_double as *const c_void;
     type Args = ActivationBackwardArgs<'a,f64,A,N>;
+
+    fn launch_config(&self, _: &Self::Args) -> KernelLaunchConfig {
+        KernelLaunchConfig {
+            grid_dim: dim3 { x: (N + 1023) as c_uint / 1024, y: 1, z: 1 },
+            block_dim: dim3 { x: 1024, y: 1, z: 1 },
+            shared_memory_size: 0
+        }
+    }
+}
+impl<'a,A,const N:usize> Kernel for ReLuBackward<'a,i8,A,N>
+    where A: CudaAllocator + 'static,
+          CudaMutPtr<'a,f64,A>: AsMutKernelPtr,
+          CudaMutPtr<'a,i8,A>: AsMutKernelPtr {
+    const FUNC_PTR: *const c_void = relu_backward_int8 as *const c_void;
+    type Args = ActivationBackwardArgs<'a,i8,A,N>;
 
     fn launch_config(&self, _: &Self::Args) -> KernelLaunchConfig {
         KernelLaunchConfig {
@@ -778,6 +809,21 @@ impl<'a,A,const N:usize> Kernel for ReLuBatchForward<'a,f64,A,N>
         }
     }
 }
+impl<'a,A,const N:usize> Kernel for ReLuBatchForward<'a,i8,A,N>
+    where A: CudaAllocator + 'static,
+          CudaVec<i8,CudaTensor1dPtr<i8,A,N>,A>: AsCudaMutPtr<Pointee=i8,Allocator=A>,
+          for<'b> CudaMutPtr<'b,i8,A>: AsMutKernelPtr {
+    const FUNC_PTR: *const c_void = relu_forward_int8 as *const c_void;
+    type Args = ActivationBatchForwardArgs<'a,i8,A,N>;
+
+    fn launch_config(&self, args: &Self::Args) -> KernelLaunchConfig {
+        KernelLaunchConfig {
+            grid_dim: dim3 { x: (N + 31) as c_uint / 32, y: (args.batch_size + 31) as c_uint / 32, z: 1 },
+            block_dim: dim3 { x: 32, y: 32, z: 1 },
+            shared_memory_size: 0
+        }
+    }
+}
 /// Implement derivatives of the ReLu activation function for batch execution
 pub struct ReLuBatchBackward<'a,T,A,const N:usize> where T: Default + Clone + Copy + Debug + Send + Sync + 'static, A: CudaAllocator + 'a {
     t:PhantomData<T>,
@@ -815,6 +861,21 @@ impl<'a,A,const N:usize> Kernel for ReLuBatchBackward<'a,f64,A,N>
           for<'b> CudaMutPtr<'b,f64,A>: AsMutKernelPtr {
     const FUNC_PTR: *const c_void = relu_backward_double as *const c_void;
     type Args = ActivationBatchBackwardArgs<'a,f64,A,N>;
+
+    fn launch_config(&self, args: &Self::Args) -> KernelLaunchConfig {
+        KernelLaunchConfig {
+            grid_dim: dim3 { x: (N + 31) as c_uint / 32, y: (args.batch_size + 31) as c_uint / 32, z: 1 },
+            block_dim: dim3 { x: 32, y: 32, z: 1 },
+            shared_memory_size: 0
+        }
+    }
+}
+impl<'a,A,const N:usize> Kernel for ReLuBatchBackward<'a,i8,A,N>
+    where A: CudaAllocator + 'static,
+          CudaVec<i8,CudaTensor1dPtr<i8,A,N>,A>: AsCudaMutPtr<Pointee=i8,Allocator=A>,
+          for<'b> CudaMutPtr<'b,i8,A>: AsMutKernelPtr {
+    const FUNC_PTR: *const c_void = relu_backward_int8 as *const c_void;
+    type Args = ActivationBatchBackwardArgs<'a,i8,A,N>;
 
     fn launch_config(&self, args: &Self::Args) -> KernelLaunchConfig {
         KernelLaunchConfig {
@@ -1017,12 +1078,12 @@ impl<'a,A,const N:usize> Kernel for ClippedReLuBatchBackward<'a,f64,A,N>
     }
 }
 /// Swish activation function implementation
-pub struct SwishForward<'a,T,A,const N:usize> where T: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo, A: CudaAllocator + 'a {
+pub struct SwishForward<'a,T,A,const N:usize> where T: Default + Clone + Copy + Debug + Send + Sync + 'static, A: CudaAllocator + 'a {
     t:PhantomData<T>,
     a:PhantomData<A>,
     l:PhantomData<&'a ()>
 }
-impl<'a,T,A,const N:usize> SwishForward<'a,T,A,N> where T: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo, A: CudaAllocator + 'a {
+impl<'a,T,A,const N:usize> SwishForward<'a,T,A,N> where T: Default + Clone + Copy + Debug + Send + Sync + 'static, A: CudaAllocator + 'a {
     /// Create a SwishForward instance
     pub fn new() -> SwishForward<'a,T,A,N> {
         SwishForward {
@@ -1061,12 +1122,12 @@ impl<'a,A,const N:usize> Kernel for SwishForward<'a,f64,A,N>
     }
 }
 /// Implementation of derivatives of the Swish activation function
-pub struct SwishBackward<'a,T,A,const N:usize> where T: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo, A: CudaAllocator + 'a {
+pub struct SwishBackward<'a,T,A,const N:usize> where T: Default + Clone + Copy + Debug + Send + Sync + 'static, A: CudaAllocator + 'a {
     t:PhantomData<T>,
     a:PhantomData<A>,
     l:PhantomData<&'a ()>
 }
-impl<'a,T,A,const N:usize> SwishBackward<'a,T,A,N> where T: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo, A: CudaAllocator + 'a {
+impl<'a,T,A,const N:usize> SwishBackward<'a,T,A,N> where T: Default + Clone + Copy + Debug + Send + Sync + 'static, A: CudaAllocator + 'a {
     /// Create a SwishBackward instance
     pub fn new() -> SwishBackward<'a,T,A,N> {
         SwishBackward {
@@ -1105,12 +1166,12 @@ impl<'a,A,const N:usize> Kernel for SwishBackward<'a,f64,A,N>
     }
 }
 /// Implementation of Swish activation functions for batch execution
-pub struct SwishBatchForward<'a,T,A,const N:usize> where T: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo, A: CudaAllocator + 'a {
+pub struct SwishBatchForward<'a,T,A,const N:usize> where T: Default + Clone + Copy + Debug + Send + Sync + 'static, A: CudaAllocator + 'a {
     t:PhantomData<T>,
     a:PhantomData<A>,
     l:PhantomData<&'a ()>
 }
-impl<'a,T,A,const N:usize> SwishBatchForward<'a,T,A,N> where T: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo, A: CudaAllocator + 'a {
+impl<'a,T,A,const N:usize> SwishBatchForward<'a,T,A,N> where T: Default + Clone + Copy + Debug + Send + Sync + 'static, A: CudaAllocator + 'a {
     /// Create a SwishForwardForBatch instance
     pub fn new() -> SwishBatchForward<'a,T,A,N> {
         SwishBatchForward {
@@ -1151,12 +1212,12 @@ impl<'a,A,const N:usize> Kernel for SwishBatchForward<'a,f64,A,N>
     }
 }
 /// Implement derivatives of the Swish activation function for batch execution
-pub struct SwishBatchBackward<'a,T,A,const N:usize> where T: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo, A: CudaAllocator + 'a {
+pub struct SwishBatchBackward<'a,T,A,const N:usize> where T: Default + Clone + Copy + Debug + Send + Sync + 'static, A: CudaAllocator + 'a {
     t:PhantomData<T>,
     a:PhantomData<A>,
     l:PhantomData<&'a ()>
 }
-impl<'a,T,A,const N:usize> SwishBatchBackward<'a,T,A,N> where T: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo, A: CudaAllocator + 'a {
+impl<'a,T,A,const N:usize> SwishBatchBackward<'a,T,A,N> where T: Default + Clone + Copy + Debug + Send + Sync + 'static, A: CudaAllocator + 'a {
     /// Create a SwishBackwardForBatch instance
     pub fn new() -> SwishBatchBackward<'a,T,A,N> {
         SwishBatchBackward {
@@ -1197,12 +1258,12 @@ impl<'a,A,const N:usize> Kernel for SwishBatchBackward<'a,f64,A,N>
     }
 }
 /// Tanh activation function implementation
-pub struct TanhForward<'a,T,A,const N:usize> where T: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo, A: CudaAllocator + 'a {
+pub struct TanhForward<'a,T,A,const N:usize> where T: Default + Clone + Copy + Debug + Send + Sync + 'static, A: CudaAllocator + 'a {
     t:PhantomData<T>,
     a:PhantomData<A>,
     l:PhantomData<&'a ()>
 }
-impl<'a,T,A,const N:usize> TanhForward<'a,T,A,N> where T: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo, A: CudaAllocator + 'a {
+impl<'a,T,A,const N:usize> TanhForward<'a,T,A,N> where T: Default + Clone + Copy + Debug + Send + Sync + 'static, A: CudaAllocator + 'a {
     /// Create a TanhForward instance
     pub fn new() -> TanhForward<'a,T,A,N> {
         TanhForward {
@@ -1241,12 +1302,12 @@ impl<'a,A,const N:usize> Kernel for TanhForward<'a,f64,A,N>
     }
 }
 /// Implementation of derivatives of the Tanh activation function
-pub struct TanhBackward<'a,T,A,const N:usize> where T: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo, A: CudaAllocator + 'a {
+pub struct TanhBackward<'a,T,A,const N:usize> where T: Default + Clone + Copy + Debug + Send + Sync + 'static, A: CudaAllocator + 'a {
     t:PhantomData<T>,
     a:PhantomData<A>,
     l:PhantomData<&'a ()>
 }
-impl<'a,T,A,const N:usize> TanhBackward<'a,T,A,N> where T: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo, A: CudaAllocator + 'a {
+impl<'a,T,A,const N:usize> TanhBackward<'a,T,A,N> where T: Default + Clone + Copy + Debug + Send + Sync + 'static, A: CudaAllocator + 'a {
     /// Create a TanhBackward instance
     pub fn new() -> TanhBackward<'a,T,A,N> {
         TanhBackward {
@@ -1285,12 +1346,12 @@ impl<'a,A,const N:usize> Kernel for TanhBackward<'a,f64,A,N>
     }
 }
 /// Implementation of Tanh activation functions for batch execution
-pub struct TanhBatchForward<'a,T,A,const N:usize> where T: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo, A: CudaAllocator + 'a {
+pub struct TanhBatchForward<'a,T,A,const N:usize> where T: Default + Clone + Copy + Debug + Send + Sync + 'static, A: CudaAllocator + 'a {
     t:PhantomData<T>,
     a:PhantomData<A>,
     l:PhantomData<&'a ()>
 }
-impl<'a,T,A,const N:usize> TanhBatchForward<'a,T,A,N> where T: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo, A: CudaAllocator + 'a {
+impl<'a,T,A,const N:usize> TanhBatchForward<'a,T,A,N> where T: Default + Clone + Copy + Debug + Send + Sync + 'static, A: CudaAllocator + 'a {
     /// Create a TanhForwardForBatch instance
     pub fn new() -> TanhBatchForward<'a,T,A,N> {
         TanhBatchForward {
@@ -1331,12 +1392,12 @@ impl<'a,A,const N:usize> Kernel for TanhBatchForward<'a,f64,A,N>
     }
 }
 /// Implement derivatives of the Tanh activation function for batch execution
-pub struct TanhBatchBackward<'a,T,A,const N:usize> where T: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo, A: CudaAllocator + 'a {
+pub struct TanhBatchBackward<'a,T,A,const N:usize> where T: Default + Clone + Copy + Debug + Send + Sync + 'static, A: CudaAllocator + 'a {
     t:PhantomData<T>,
     a:PhantomData<A>,
     l:PhantomData<&'a ()>
 }
-impl<'a,T,A,const N:usize> TanhBatchBackward<'a,T,A,N> where T: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo, A: CudaAllocator + 'a {
+impl<'a,T,A,const N:usize> TanhBatchBackward<'a,T,A,N> where T: Default + Clone + Copy + Debug + Send + Sync + 'static, A: CudaAllocator + 'a {
     /// Create a TanhBackwardForBatch instance
     pub fn new() -> TanhBatchBackward<'a,T,A,N> {
         TanhBatchBackward {
@@ -1377,12 +1438,12 @@ impl<'a,A,const N:usize> Kernel for TanhBatchBackward<'a,f64,A,N>
     }
 }
 /// SoftMax activation function implementation
-pub struct SoftMaxForward<'a,T,A,const N:usize> where T: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo, A: CudaAllocator + 'a {
+pub struct SoftMaxForward<'a,T,A,const N:usize> where T: Default + Clone + Copy + Debug + Send + Sync + 'static, A: CudaAllocator + 'a {
     t:PhantomData<T>,
     a:PhantomData<A>,
     l:PhantomData<&'a ()>
 }
-impl<'a,T,A,const N:usize> SoftMaxForward<'a,T,A,N> where T: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo, A: CudaAllocator + 'a {
+impl<'a,T,A,const N:usize> SoftMaxForward<'a,T,A,N> where T: Default + Clone + Copy + Debug + Send + Sync + 'static, A: CudaAllocator + 'a {
     /// Create a SoftMaxForward instance
     pub fn new() -> SoftMaxForward<'a,T,A,N> {
         SoftMaxForward {
@@ -1421,12 +1482,12 @@ impl<'a,A,const N:usize> Kernel for SoftMaxForward<'a,f64,A,N>
     }
 }
 /// Implementation of derivatives of the softmax activation function
-pub struct SoftMaxBackward<'a,T,A,const N:usize> where T: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo, A: CudaAllocator + 'a {
+pub struct SoftMaxBackward<'a,T,A,const N:usize> where T: Default + Clone + Copy + Debug + Send + Sync + 'static, A: CudaAllocator + 'a {
     t:PhantomData<T>,
     a:PhantomData<A>,
     l:PhantomData<&'a ()>
 }
-impl<'a,T,A,const N:usize> SoftMaxBackward<'a,T,A,N> where T: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo, A: CudaAllocator + 'a {
+impl<'a,T,A,const N:usize> SoftMaxBackward<'a,T,A,N> where T: Default + Clone + Copy + Debug + Send + Sync + 'static, A: CudaAllocator + 'a {
     /// Create a SoftMaxForward instance
     pub fn new() -> SoftMaxBackward<'a,T,A,N> {
         SoftMaxBackward {
@@ -1465,12 +1526,12 @@ impl<'a,A,const N:usize> Kernel for SoftMaxBackward<'a,f64,A,N>
     }
 }
 /// Implementation of Softmax activation functions for batch execution
-pub struct SoftMaxBatchForward<'a,T,A,const N:usize> where T: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo, A: CudaAllocator + 'a {
+pub struct SoftMaxBatchForward<'a,T,A,const N:usize> where T: Default + Clone + Copy + Debug + Send + Sync + 'static, A: CudaAllocator + 'a {
     t:PhantomData<T>,
     a:PhantomData<A>,
     l:PhantomData<&'a ()>
 }
-impl<'a,T,A,const N:usize> SoftMaxBatchForward<'a,T,A,N> where T: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo, A: CudaAllocator + 'a {
+impl<'a,T,A,const N:usize> SoftMaxBatchForward<'a,T,A,N> where T: Default + Clone + Copy + Debug + Send + Sync + 'static, A: CudaAllocator + 'a {
     /// Create a SoftMaxForwardForBatch instance
     pub fn new() -> SoftMaxBatchForward<'a,T,A,N> {
         SoftMaxBatchForward {
@@ -1511,12 +1572,12 @@ impl<'a,A,const N:usize> Kernel for SoftMaxBatchForward<'a,f64,A,N>
     }
 }
 /// Implement derivatives of the Softmax activation function for batch execution
-pub struct SoftMaxBatchBackward<'a,T,A,const N:usize> where T: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo, A: CudaAllocator + 'a {
+pub struct SoftMaxBatchBackward<'a,T,A,const N:usize> where T: Default + Clone + Copy + Debug + Send + Sync + 'static, A: CudaAllocator + 'a {
     t:PhantomData<T>,
     a:PhantomData<A>,
     l:PhantomData<&'a ()>
 }
-impl<'a,T,A,const N:usize> SoftMaxBatchBackward<'a,T,A,N> where T: Default + Clone + Copy + Debug + Send + Sync + 'static + DataTypeInfo, A: CudaAllocator + 'a {
+impl<'a,T,A,const N:usize> SoftMaxBatchBackward<'a,T,A,N> where T: Default + Clone + Copy + Debug + Send + Sync + 'static, A: CudaAllocator + 'a {
     /// Create a SoftMaxForwardForBatch instance
     pub fn new() -> SoftMaxBatchBackward<'a,T,A,N> {
         SoftMaxBatchBackward {

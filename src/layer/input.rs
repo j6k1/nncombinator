@@ -55,8 +55,7 @@ impl<U,O,LI,D> Persistence<TextFilePersistence,Specialized> for InputLayer<U,O,L
     }
 }
 impl<T,U,O,LI,D> Persistence<T,Linear> for InputLayer<U,O,LI,D>
-    where T: LinearPersistence<U>,
-          U: Default + Clone + Copy + Debug + Send + Sync + 'static,
+    where U: Default + Clone + Copy + Debug + Send + Sync + 'static,
           D: Device<U> {
     fn load(&mut self, _: &mut T) -> Result<(), ModelLoadError> {
         Ok(())
@@ -216,7 +215,7 @@ impl<U,O,LI,D> PersistProgress<TextFilePersistence,Specialized> for InputLayer<U
     }
 }
 impl<T,U,O,LI,D> PersistProgress<T,Linear> for InputLayer<U,O,LI,D>
-    where T: LinearPersistence<U>, U: Default + Clone + Copy + Debug + Send + Sync + 'static, D: Device<U> {
+    where U: Default + Clone + Copy + Debug + Send + Sync + 'static, D: Device<U> {
     fn load_progress(&mut self, _: &mut T) -> Result<(), TrainingError> {
         Ok(())
     }
@@ -354,8 +353,7 @@ impl<U,O,DI,PO,LI,D> Persistence<TextFilePersistence,Specialized> for DiffInputL
     }
 }
 impl<T,U,O,DI,PO,LI,D> Persistence<T,Linear> for DiffInputLayer<U,O,DI,PO,LI,D>
-    where T: LinearPersistence<U>,
-          U: Default + Clone + Copy + Debug + Send + Sync + 'static, D: Device<U> {
+    where U: Default + Clone + Copy + Debug + Send + Sync + 'static, D: Device<U> {
     fn load(&mut self, _: &mut T) -> Result<(), ModelLoadError> {
         Ok(())
     }
@@ -493,7 +491,7 @@ impl<U,O,DI,PO,LI,D> PersistProgress<TextFilePersistence,Specialized> for DiffIn
     }
 }
 impl<T,U,O,DI,PO,LI,D> PersistProgress<T,Linear> for DiffInputLayer<U,O,DI,PO,LI,D>
-    where T: LinearPersistence<U>, U: Default + Clone + Copy + Debug + Send + Sync + 'static, D: Device<U> {
+    where U: Default + Clone + Copy + Debug + Send + Sync + 'static, D: Device<U> {
     fn load_progress(&mut self, _: &mut T) -> Result<(), TrainingError> {
         Ok(())
     }
@@ -775,8 +773,7 @@ impl<U,O,LI,D,const M: usize,const N:usize> PersistProgress<TextFilePersistence,
     }
 }
 impl<T,U,O,LI,D,const M: usize,const N: usize> PersistProgress<T,Linear> for QuantizedInputLayer<U,O,LI,D,M,N>
-    where T: LinearPersistence<U>,
-          U: Default + Clone + Copy + Debug + Send + Sync + 'static,
+    where U: Default + Clone + Copy + Debug + Send + Sync + 'static,
           D: Device<U> + DeviceInput<U,O>,
           O: Debug + BatchDataType + Ones + 'static,
           <O as BatchDataType>::Type: Debug + 'static {

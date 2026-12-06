@@ -518,8 +518,7 @@ impl<U,P,A,DA,I,PI,LI,D,const N:usize> PersistProgress<TextFilePersistence,Speci
     }
 }
 impl<T,U,P,A,DA,I,PI,LI,D,const N:usize> PersistProgress<T,Linear> for ActivationLayer<U,P,A,DA,I,PI,LI,D,N>
-    where T: LinearPersistence<U>,
-          P: ForwardAll<Input=I,Output=PI> +
+    where P: ForwardAll<Input=I,Output=PI> +
              PersistProgress<T,Linear> +
              BackwardAll<<LI as OutputTensorScalar>::Scalar,LossInput=LI> + PreTrain + OutputTensorScalar<Scalar=U>,
           U: Default + Clone + Copy + Debug + Send + Sync + 'static,

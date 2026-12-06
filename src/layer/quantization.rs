@@ -476,8 +476,7 @@ impl<U,SO,P,I,PI,CI,D> PersistProgress<TextFilePersistence,Specialized> for Dequ
     }
 }
 impl<T,U,SO,P,I,PI,CI,D> PersistProgress<T,Linear> for DequantizeLayer<U, SO, P, I, PI, CI, D>
-    where T: LinearPersistence<U>,
-          P: ForwardAll<Input=I,Output=PI> +
+    where P: ForwardAll<Input=I,Output=PI> +
           PersistProgress<T,Linear> +
           BackwardAll<SO,LossInput=CI,LossInputScalar=SO> +
           PreTrainBase<PreOutput=PI> + PreTrain +

@@ -2166,20 +2166,18 @@ pub mod simd {
         for DeviceSimd<BE>
         where U: Default + Clone + Copy + Debug + Send + Sync + 'static,
               W: Default + Clone + Copy + Debug + Send + Sync + 'static,
-              BE: Backend + Send + Sync + 'static,
+              BE: Backend +
+                  SimdCombinationQueryVector<DemoteOperator<ShrOperator<AddOperator<i32, W, i32>, i32>, U>,i32,W,U> +
+                  Send + Sync + 'static,
               I: BatchDataType + InputTensorSize<NI> + InputTensorScalar<Scalar=U> + From<Arr<U, NI>> + Debug + 'static,
               Arr<U, NO>: InputTensorScalar + OutputTensorScalar<Scalar=U> + OutputTensorSize<NO>,
               [(); NI]: TensorSize,
               [(); NO]: TensorSize,
               for<'a> ArrView<'a, U, NI>: From<&'a I>,
               for<'a, 'b> Vector<'a, U, NI, BE>: Product<ColumnMajorMatrix<'b, W, NI, NO>, AccVector<i32, NO, BE>>,
-              for<'a, 'b> Vector<'a, i32, NO, BE>: BinaryQuery<Vector<'b, W, NO, BE>, i32, W, U, Output=AccVector<U, NO, BE>>,
-              for<'a> AccVector<i32, NO, BE>: BinaryQuery<Vector<'a, W, NO, BE>, i32, W, U, Output=AccVector<U, NO, BE>>,
-              for<'a> VectorView<'a, W, NO>: From<&'a Vector<'a, W, NO, BE>>,
-              DemoteOperator<ShrOperator<AddOperator<i32, W, i32>, i32>, U>: BinaryOperator<Lhs=i32, Rhs=W, Output=U>,
-              DemoteOperator<ShrOperator<AddOperator<i32, W, i32>, i32>, U>: ToSimdBinaryOperator<Avx2>,
-              <DemoteOperator<ShrOperator<AddOperator<i32, W, i32>, i32>, U> as ToSimdBinaryOperator<Avx2>>::NativeOperator: SimdBinaryOperator<Avx2, i32, W, ScalarOutput=U>,
-              Avx2: SimdCombinationQueryVector<<DemoteOperator<ShrOperator<AddOperator<i32, W, i32>, i32>, U> as ToSimdBinaryOperator<Avx2>>::NativeOperator, i32, W, U> {
+              for<'a, 'b> Vector<'a, i32, NO, BE>: BinaryQuery<BE,Vector<'b, W, NO, BE>, i32, W, U, Output=AccVector<U, NO, BE>>,
+              for<'a> AccVector<i32, NO, BE>: BinaryQuery<BE,Vector<'a, W, NO, BE>, i32, W, U, Output=AccVector<U, NO, BE>>,
+              for<'a> VectorView<'a, W, NO>: From<&'a Vector<'a, W, NO, BE>> {
         type Output = Arr<U,NO>;
         #[inline]
         fn forward_linear<'a>(&self, shift: usize, bias: &Arr<W,NO>, units: &ColumnMajorArr2<W,NI,NO>, input: &'a I) -> Result<Arr<U,NO>, EvaluateError> {
@@ -2219,6 +2217,7 @@ pub mod simd {
               I: BatchDataType + InputTensorSize<NI> + InputTensorScalar<Scalar=U> + From<Arr<U,NI>> + Debug + 'static,
               <I as BatchDataType>::Type: Debug + 'static,
               <I as BatchDataType>::Type: TryFrom<<SerializedVec<U,Arr<U,NI>> as IntoConverter>::Converter,Error=TypeConvertError>,
+              BE: SimdCombinationQueryVector<DemoteOperator<ShrOperator<AddOperator<i32, W, i32>, i32>, U>,i32,W,U>,
               SerializedVec<U,Arr<U,NI>>: IntoConverter,
               SerializedVec<f32,Arr<f32,NO>>: From<Vec<Arr<f32,NO>>>,
               <Arr<f32,NI> as BatchDataType>::Type: From<Vec<Arr<f32,NI>>>,
@@ -2235,8 +2234,10 @@ pub mod simd {
               for<'a> SerializedVecView<'a,U,Arr<U,NI>>: TryFrom<&'a <I as BatchDataType>::Type,Error=TypeConvertError>,
               for<'a> SerializedVecView<'a,f32,Arr<f32,NI>>: TryFrom<&'a <Arr<f32,NI> as BatchDataType>::Type,Error=TypeConvertError>,
               for<'a,'b> Vector<'a,U,NI,BE>: Product<ColumnMajorMatrix<'b,W,NI,NO>,AccVector<i32,NO,BE>>,
-              for<'a,'b> Vector<'a,i32,NO,BE>: BinaryQuery<Vector<'b,W,NO,BE>,i32,W,U,Output=AccVector<U,NO,BE>>,
-              for<'a> AccVector<i32,NO,BE>: BinaryQuery<Vector<'a,W,NO,BE>,i32,W,U,Output=AccVector<U,NO,BE>>,
+              for<'a, 'b> Vector<'a, U, NI, BE>: Product<ColumnMajorMatrix<'b, W, NI, NO>, AccVector<i32, NO, BE>>,
+              for<'a, 'b> Vector<'a, i32, NO, BE>: BinaryQuery<BE,Vector<'b, W, NO, BE>, i32, W, U, Output=AccVector<U, NO, BE>>,
+              for<'a> AccVector<i32, NO, BE>: BinaryQuery<BE,Vector<'a, W, NO, BE>, i32, W, U, Output=AccVector<U, NO, BE>>,
+              for<'a> VectorView<'a, W, NO>: From<&'a Vector<'a, W, NO, BE>>,
               for<'a> VectorView<'a,W,NO>: From<&'a Vector<'a,W,NO,BE>>,
               Self: DeviceReduce<SerializedVec<f32,Arr<f32,NO>>,Arr<f32,NO>,f32,NO> {
         #[inline]
@@ -2294,7 +2295,9 @@ pub mod simd {
                  AddAssign + Send + Sync + Shr<usize,Output=U> + MaxValue + Assume<i32> + 'static,
               W: Default + Clone + Copy + Debug +
                  Add<Output=W> + Mul<Output=W> + AddAssign + MaxValue + Assume<U> + Ord + Send + Sync + 'static,
-              BE: Backend + Send + Sync + 'static,
+              BE: Backend +
+                  SimdCombinationQueryVector<DemoteOperator<ShrOperator<AddOperator<i32, W, i32>, i32>, U>,i32,W,U> +
+                  Send + Sync + 'static,
               i32: From<U> + Assume<U> + Copy,
               f32: Assume<W> + Debug + Default + Clone + Copy + Send + Sync,
               I: BatchDataType + InputTensorSize<NI> + InputTensorScalar<Scalar=U> + From<Arr<U,NI>> + Debug + 'static,
@@ -2316,8 +2319,8 @@ pub mod simd {
               for<'a> SerializedVecView<'a,U,Arr<U,NI>>: TryFrom<&'a <I as BatchDataType>::Type,Error=TypeConvertError>,
               for<'a> SerializedVecView<'a,f32,Arr<f32,NI>>: TryFrom<&'a <Arr<f32,NI> as BatchDataType>::Type,Error=TypeConvertError>,
               for<'a,'b> Vector<'a,U,NI,BE>: Product<ColumnMajorMatrix<'b,W,NI,NO>,AccVector<i32,NO,BE>>,
-              for<'a,'b> Vector<'a,i32,NO,BE>: BinaryQuery<Vector<'b,W,NO,BE>,i32,W,U,Output=AccVector<U,NO,BE>>,
-              for<'a> AccVector<i32,NO,BE>: BinaryQuery<Vector<'a,W,NO,BE>,i32,W,U,Output=AccVector<U,NO,BE>>,
+              for<'a,'b> Vector<'a,i32,NO,BE>: BinaryQuery<BE,Vector<'b,W,NO,BE>,i32,W,U,Output=AccVector<U,NO,BE>>,
+              for<'a> AccVector<i32,NO,BE>: BinaryQuery<BE,Vector<'a,W,NO,BE>,i32,W,U,Output=AccVector<U,NO,BE>>,
               for<'a> VectorView<'a,W,NO>: From<&'a Vector<'a,W,NO,BE>>,
               Self: DeviceReduce<SerializedVec<f32,Arr<f32,NO>>,Arr<f32,NO>,f32,NO>,
               DemoteOperator<ShrOperator<AddOperator<i32, W, i32>, i32>, U>: BinaryOperator<Lhs=i32, Rhs=W, Output=U>,

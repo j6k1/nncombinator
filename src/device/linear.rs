@@ -1963,9 +1963,8 @@ pub mod simd {
     use simdoperator::error::InstantiationError;
     use simdoperator::{AccMatrix, AccVector, ColumnMajorMatrix, Matrix, MatrixMut, MatrixView, OwnedColumnMajorMatrix, OwnedMatrix, OwnedVector, Vector, VectorView};
     use simdoperator::backend::autoselect::AutoSelect;
-    use simdoperator::backend::avx2::Avx2;
     use simdoperator::backend::common::{AddOperator, Backend, DemoteOperator, ShrOperator};
-    use simdoperator::traits::{BinaryOperator, BinaryQuery, Product, SimdBinaryOperator, SimdCombinationQueryVector, ToColumnMajor, ToSimdBinaryOperator};
+    use simdoperator::traits::{BinaryOperator, BinaryQuery, Product, SimdCombinationQueryVector, ToColumnMajor};
     use crate::cast::Assume;
     use crate::device::linear::{DeviceLinear, DeviceQuantizedLinear, DeviceQuantizedLinearBase, DeviceQuantizedLinearEvaluation, DeviceQuantizedLinearQuantization};
     use crate::mem::AsRawSlice;
@@ -1973,35 +1972,33 @@ pub mod simd {
     use crate::quantization::Quantizable;
 
     impl<U, I, BE: Backend, const NI: usize, const NO: usize> DeviceLinear<U, Arr2<U, NI, NO>, Arr<U, NO>, I, NI, NO> for DeviceSimd<BE>
-    where
-        U: Default + Clone + Copy + Add<U, Output=U> + Debug + Send + Sync + 'static,
-        I: BatchDataType + InputTensorSize<NI> + InputTensorScalar + From<Arr<U, NI>> + Debug + 'static,
-        I: TryFrom<Box<[U]>, Error=TypeConvertError>,
-        <I as BatchDataType>::Type: Debug + 'static,
-        <I as BatchDataType>::Type: TryFrom<<SerializedVec<U, Arr<U, NI>> as IntoConverter>::Converter, Error=TypeConvertError>,
-        SerializedVec<U, Arr<U, NI>>: IntoConverter,
-        Arr<U, NO>: InputTensorScalar + OutputTensorScalar + OutputTensorSize<NO>,
-        [(); NI]: TensorSize,
-        [(); NO]: TensorSize,
-        Box<[U]>: From<OwnedMatrix<U, NI, NO>>,
-        Box<[U]>: From<OwnedVector<U, NI>>,
-        Box<[U]>: From<OwnedVector<U, NO>>,
-        for<'a> ColumnMajorMatrix<'a, U, NI, NO>: TryFrom<&'a [U], Error=InstantiationError>,
-        for<'a> ColumnMajorMatrix<'a, U, NI, NO>: From<&'a OwnedColumnMajorMatrix<U, NI, NO>>,
-        for<'a> ColumnMajorMatrix<'a, U, NO, NI>: TryFrom<&'a [U], Error=InstantiationError>,
-        for<'a> ArrView<'a, U, NI>: From<&'a I>,
-        for<'a> SerializedVecView<'a, U, Arr<U, NI>>: TryFrom<&'a <I as BatchDataType>::Type, Error=TypeConvertError>,
-        for<'a> Vector<'a, U, NI>: TryFrom<&'a [U], Error=InstantiationError>,
-        for<'a> Vector<'a, U, NI>: Product<ColumnMajorMatrix<'a, U, NI, NO>, AccVector<U, NO>>,
-        for<'a> Vector<'a, U, NO>: TryFrom<&'a [U], Error=InstantiationError>,
-        for<'a> Vector<'a, U, NO>: Product<ColumnMajorMatrix<'a, U, NO, NI>, AccVector<U, NI>>,
-        for<'a> Vector<'a, U, NI>: Product<Vector<'a, U, NO>, AccMatrix<U, NI, NO>>,
-        for<'a> AccVector<U, NO>: Add<Vector<'a, U, NO>, Output=AccVector<U, NO>>,
-        for<'a> Matrix<'a, U, NI, NO>: TryFrom<&'a [U], Error=InstantiationError>,
-        for<'a> MatrixView<'a, U, NI, NO>: From<&'a Matrix<'a, U, NI, NO>>,
-        for<'a, 'b> MatrixMut<'a, U, NI, NO>: AddAssign<Matrix<'b, U, NI, NO>>,
-        Self: DeviceReduce<SerializedVec<U, Arr<U, NO>>, Arr<U, NO>, U, NO>
-    {
+        where U: Default + Clone + Copy + Add<U, Output=U> + Debug + Send + Sync + 'static,
+              I: BatchDataType + InputTensorSize<NI> + InputTensorScalar + From<Arr<U, NI>> + Debug + 'static,
+              I: TryFrom<Box<[U]>, Error=TypeConvertError>,
+              <I as BatchDataType>::Type: Debug + 'static,
+              <I as BatchDataType>::Type: TryFrom<<SerializedVec<U, Arr<U, NI>> as IntoConverter>::Converter, Error=TypeConvertError>,
+              SerializedVec<U, Arr<U, NI>>: IntoConverter,
+              Arr<U, NO>: InputTensorScalar + OutputTensorScalar + OutputTensorSize<NO>,
+              [(); NI]: TensorSize,
+              [(); NO]: TensorSize,
+              Box<[U]>: From<OwnedMatrix<U, NI, NO>>,
+              Box<[U]>: From<OwnedVector<U, NI>>,
+              Box<[U]>: From<OwnedVector<U, NO>>,
+              for<'a> ColumnMajorMatrix<'a, U, NI, NO>: TryFrom<&'a [U], Error=InstantiationError>,
+              for<'a> ColumnMajorMatrix<'a, U, NI, NO>: From<&'a OwnedColumnMajorMatrix<U, NI, NO>>,
+              for<'a> ColumnMajorMatrix<'a, U, NO, NI>: TryFrom<&'a [U], Error=InstantiationError>,
+              for<'a> ArrView<'a, U, NI>: From<&'a I>,
+              for<'a> SerializedVecView<'a, U, Arr<U, NI>>: TryFrom<&'a <I as BatchDataType>::Type, Error=TypeConvertError>,
+              for<'a> Vector<'a, U, NI>: TryFrom<&'a [U], Error=InstantiationError>,
+              for<'a> Vector<'a, U, NI>: Product<ColumnMajorMatrix<'a, U, NI, NO>, AccVector<U, NO>>,
+              for<'a> Vector<'a, U, NO>: TryFrom<&'a [U], Error=InstantiationError>,
+              for<'a> Vector<'a, U, NO>: Product<ColumnMajorMatrix<'a, U, NO, NI>, AccVector<U, NI>>,
+              for<'a> Vector<'a, U, NI>: Product<Vector<'a, U, NO>, AccMatrix<U, NI, NO>>,
+              for<'a> AccVector<U, NO>: Add<Vector<'a, U, NO>, Output=AccVector<U, NO>>,
+              for<'a> Matrix<'a, U, NI, NO>: TryFrom<&'a [U], Error=InstantiationError>,
+              for<'a> MatrixView<'a, U, NI, NO>: From<&'a Matrix<'a, U, NI, NO>>,
+              for<'a, 'b> MatrixMut<'a, U, NI, NO>: AddAssign<Matrix<'b, U, NI, NO>>,
+              Self: DeviceReduce<SerializedVec<U, Arr<U, NO>>, Arr<U, NO>, U, NO> {
         type Output = Arr<U, NO>;
         type BatchOutput = <Arr<U, NO> as BatchDataType>::Type;
         type LossOutput = I;
@@ -2322,11 +2319,7 @@ pub mod simd {
               for<'a,'b> Vector<'a,i32,NO,BE>: BinaryQuery<BE,Vector<'b,W,NO,BE>,i32,W,U,Output=AccVector<U,NO,BE>>,
               for<'a> AccVector<i32,NO,BE>: BinaryQuery<BE,Vector<'a,W,NO,BE>,i32,W,U,Output=AccVector<U,NO,BE>>,
               for<'a> VectorView<'a,W,NO>: From<&'a Vector<'a,W,NO,BE>>,
-              Self: DeviceReduce<SerializedVec<f32,Arr<f32,NO>>,Arr<f32,NO>,f32,NO>,
-              DemoteOperator<ShrOperator<AddOperator<i32, W, i32>, i32>, U>: BinaryOperator<Lhs=i32, Rhs=W, Output=U>,
-              DemoteOperator<ShrOperator<AddOperator<i32, W, i32>, i32>, U>: ToSimdBinaryOperator<Avx2>,
-              <DemoteOperator<ShrOperator<AddOperator<i32, W, i32>, i32>, U> as ToSimdBinaryOperator<Avx2>>::NativeOperator: SimdBinaryOperator<Avx2, i32, W, ScalarOutput=U>,
-              Avx2: SimdCombinationQueryVector<<DemoteOperator<ShrOperator<AddOperator<i32, W, i32>, i32>, U> as ToSimdBinaryOperator<Avx2>>::NativeOperator, i32, W, U> {
+              Self: DeviceReduce<SerializedVec<f32,Arr<f32,NO>>,Arr<f32,NO>,f32,NO> {
         type Scale = Arr<f32,NO>;
         type RealInput = Arr<f32,NI>;
         type BatchRealInput = SerializedVec<f32,Arr<f32,NI>>;

@@ -28,7 +28,7 @@ pub struct LinearLayer<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize>
           D: Device<U>,
           I: Debug + Send + Sync,
           PI: Debug,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           [();NI]: TensorSize,
           [();NO]: TensorSize {
     u:PhantomData<U>,
@@ -48,7 +48,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> InputTensorScalar
           D: Device<U>,
           I: Debug + Send + Sync,
           PI: Debug,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           [();NI]: TensorSize,
           [();NO]: TensorSize {
     type Scalar = U;
@@ -62,7 +62,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> OutputTensorScalar
           D: Device<U>,
           I: Debug + Send + Sync,
           PI: Debug,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           [();NI]: TensorSize,
           [();NO]: TensorSize {
     type Scalar = U;
@@ -74,7 +74,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> LinearLayer<U,C,BC,P,D,I,
           U: Default + Clone + Copy + Debug + Send + Sync + 'static,
           I: Debug + Send + Sync,
           PI: Debug + InputTensorSize<NI> + BatchDataType,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO>,
           [();NI]: TensorSize,
           [();NO]: TensorSize {
@@ -87,7 +87,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> LinearLayer<U,C,BC,P,D,I,
     /// * `b` - optimizer builder
     pub fn new<UI,BI,B>(parent:P,device:&D,mut ui:UI,mut bi:BI, b:&B)
         -> Result<LinearLayer<U,C,BC,P,D,I,PI,OP,NI,NO>,LayerInstantiationError>
-        where UI: FnMut() -> U, BI: FnMut() -> U, B: OptimizerBuilder<U,D,Output=OP> {
+        where UI: FnMut() -> U, BI: FnMut() -> U, B: OptimizerBuilder<U,D,D::Optimizer,Output=OP> {
 
         let mut units:Arr2<U,NI,NO> = Arr2::new();
         let mut bias:Arr<U,NO> = Arr::new();
@@ -123,7 +123,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> Persistence<TextFilePersi
           U: Default + Clone + Copy + Debug + Send + Sync + 'static + FromStr,
           I: Debug + Send + Sync,
           PI: Debug + InputTensorSize<NI> + BatchDataType,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO>,
           TextRecord: From<U>,
           ModelLoadError: From<<U as FromStr>::Err>,
@@ -186,7 +186,7 @@ impl<T,U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> Persistence<T,Linear> f
           U: Default + Clone + Copy + Debug + Send + Sync + 'static,
           I: Debug + Send + Sync,
           PI: Debug + InputTensorSize<NI> + BatchDataType,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO>,
           [();NI]: TensorSize,
           [();NO]: TensorSize {
@@ -241,7 +241,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> Forward<PI,Result<<Self a
           I: Debug + Send + Sync,
           PI: Debug + BatchDataType + InputTensorSize<NI> +
               InputTensorScalar + OutputTensorScalar,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO>,
           <D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output: OutputTensorSize<NO>,
           [();NI]: TensorSize,
@@ -260,7 +260,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> ForwardAll for LinearLaye
           I: Debug + Send + Sync,
           PI: Debug + InputTensorSize<NI> + BatchDataType +
               InputTensorScalar + OutputTensorScalar,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO>,
           <D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output: OutputTensorSize<NO>,
           [();NI]: TensorSize,
@@ -277,7 +277,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> PreTrainBase for LinearLa
              InputTensorScalar + OutputTensorScalar,
           U: Default + Clone + Copy + Debug + Send + Sync + 'static,
           I: Debug + Send + Sync,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           PI: Debug + InputTensorSize<NI> +
           BatchDataType + InputTensorScalar + OutputTensorScalar +
           From<<D as DeviceLinear<U,C,BC,PI,NI,NO>>::LossOutput>,
@@ -295,7 +295,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> PreTrain for LinearLayer<
              InputTensorScalar + OutputTensorScalar,
           U: Default + Clone + Copy + Debug + Send + Sync + 'static,
           I: Debug + Send + Sync,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           PI: Debug + InputTensorSize<NI> +
               BatchDataType + InputTensorScalar + OutputTensorScalar +
               From<<D as DeviceLinear<U,C,BC,PI,NI,NO>>::LossOutput>,
@@ -318,7 +318,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize>
              InputTensorScalar + OutputTensorScalar,
           U: Default + Clone + Copy + Debug + Send + Sync + 'static,
           I: Debug + Send + Sync,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           PI: Debug + InputTensorSize<NI> + BatchDataType +
               InputTensorScalar + OutputTensorScalar +
               From<<D as DeviceLinear<U,C,BC,PI,NI,NO>>::LossOutput>,
@@ -338,16 +338,16 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> BackwardBase for LinearLa
           I: Debug + Send + Sync,
           C: Debug,
           BC: Debug,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           PI: Debug + InputTensorSize<NI> + BatchDataType +
           InputTensorScalar + OutputTensorScalar +
           From<<D as DeviceLinear<U,C,BC,PI,NI,NO>>::LossOutput>,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO> + DeviceBatchAveraging<C,U> + DeviceBatchAveraging<BC,U>,
           <D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output: OutputTensorSize<NO>,
-          for<'a> &'a <OP as Optimizer<U,D>>::InternalType: From<&'a C>,
-          for<'a> &'a <OP as Optimizer<U,D>>::InternalType: From<&'a BC>,
-          for<'a> <OP as Optimizer<U,D>>::InternalUpdateType<'a>: From<&'a mut C>,
-          for<'a> <OP as Optimizer<U,D>>::InternalUpdateType<'a>: From<&'a mut BC> ,
+          for<'a> &'a <OP as Optimizer<U,D,D::Optimizer>>::InternalType: From<&'a C>,
+          for<'a> &'a <OP as Optimizer<U,D,D::Optimizer>>::InternalType: From<&'a BC>,
+          for<'a> <OP as Optimizer<U,D,D::Optimizer>>::InternalUpdateType<'a>: From<&'a mut C>,
+          for<'a> <OP as Optimizer<U,D,D::Optimizer>>::InternalUpdateType<'a>: From<&'a mut BC> ,
           [();NI]: TensorSize,
           [();NO]: TensorSize {
     type LossInputScalar = U;
@@ -361,16 +361,16 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> BackwardAll<U> for Linear
           I: Debug + Send + Sync,
           C: Debug,
           BC: Debug,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           PI: Debug + InputTensorSize<NI> + BatchDataType +
               InputTensorScalar + OutputTensorScalar +
               From<<D as DeviceLinear<U,C,BC,PI,NI,NO>>::LossOutput>,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO> + DeviceBatchAveraging<C,U> + DeviceBatchAveraging<BC,U>,
           <D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output: OutputTensorSize<NO>,
-          for<'a> &'a <OP as Optimizer<U,D>>::InternalType: From<&'a C>,
-          for<'a> &'a <OP as Optimizer<U,D>>::InternalType: From<&'a BC>,
-          for<'a> <OP as Optimizer<U,D>>::InternalUpdateType<'a>: From<&'a mut C>,
-          for<'a> <OP as Optimizer<U,D>>::InternalUpdateType<'a>: From<&'a mut BC> ,
+          for<'a> &'a <OP as Optimizer<U,D,D::Optimizer>>::InternalType: From<&'a C>,
+          for<'a> &'a <OP as Optimizer<U,D,D::Optimizer>>::InternalType: From<&'a BC>,
+          for<'a> <OP as Optimizer<U,D,D::Optimizer>>::InternalUpdateType<'a>: From<&'a mut C>,
+          for<'a> <OP as Optimizer<U,D,D::Optimizer>>::InternalUpdateType<'a>: From<&'a mut BC> ,
           [();NI]: TensorSize,
           [();NO]: TensorSize {
     type LossOutput = <P as BackwardAll<U>>::LossOutput;
@@ -403,7 +403,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> PartialForward for Linear
           I: Debug + Send + Sync,
           PI: Debug + InputTensorSize<NI> + BatchDataType +
               InputTensorScalar + OutputTensorScalar,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO>,
           <D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output: OutputTensorSize<NO>,
           [();NI]: TensorSize,
@@ -432,7 +432,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> ForwardDiff for LinearLay
           I: Debug + Send + Sync,
           PI: Debug + InputTensorSize<NI> + BatchDataType +
               InputTensorScalar + OutputTensorScalar,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO>,
           <D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output: OutputTensorSize<NO>,
           [();NI]: TensorSize,
@@ -453,7 +453,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> ContinueForward for Linea
           I: Debug + Send + Sync,
           PI: Debug + InputTensorSize<NI> + BatchDataType +
               InputTensorScalar + OutputTensorScalar,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO>,
           <D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output: OutputTensorSize<NO>,
           [();NI]: TensorSize,
@@ -473,16 +473,16 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> UpdateWeight for LinearLa
           I: Debug + Send + Sync,
           C: Debug,
           BC: Debug,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           PI: Debug + InputTensorSize<NI> + BatchDataType +
               From<<D as DeviceLinear<U,C,BC,PI,NI,NO>>::LossOutput>,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO> + DeviceBatchAveraging<C,U> + DeviceBatchAveraging<BC,U>,
           [();NI]: TensorSize,
           [();NO]: TensorSize,
-          for<'a> &'a <OP as Optimizer<U,D>>::InternalType: From<&'a C>,
-          for<'a> &'a <OP as Optimizer<U,D>>::InternalType: From<&'a BC>,
-          for<'a> <OP as Optimizer<U,D>>::InternalUpdateType<'a>: From<&'a mut C>,
-          for<'a> <OP as Optimizer<U,D>>::InternalUpdateType<'a>: From<&'a mut BC> {
+          for<'a> &'a <OP as Optimizer<U,D,D::Optimizer>>::InternalType: From<&'a C>,
+          for<'a> &'a <OP as Optimizer<U,D,D::Optimizer>>::InternalType: From<&'a BC>,
+          for<'a> <OP as Optimizer<U,D,D::Optimizer>>::InternalUpdateType<'a>: From<&'a mut C>,
+          for<'a> <OP as Optimizer<U,D,D::Optimizer>>::InternalUpdateType<'a>: From<&'a mut BC> {
     type GradientStack = Cons<<P as UpdateWeight>::GradientStack,(C,BC)>;
 
     fn update_weight(&mut self, stack: Self::GradientStack, batch_size: usize) -> Result<(), TrainingError> {
@@ -507,7 +507,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> BatchForwardBase for Line
           <I as BatchDataType>::Type: Debug,
           PI: Debug + InputTensorSize<NI> + BatchDataType + BatchDataType +
               InputTensorScalar + OutputTensorScalar,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO>,
           <D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output: OutputTensorSize<NO>,
           <D as DeviceLinear<U,C,BC,PI,NI,NO>>::BatchOutput: Debug,
@@ -523,7 +523,7 @@ impl<U,C,BC,P,OP,D,I,PI,const NI:usize,const NO:usize> BatchForward for LinearLa
              BatchForwardBase<BatchInput=<I as BatchDataType>::Type,BatchOutput=<PI as BatchDataType>::Type> + BatchForward,
           U: Default + Clone + Copy + Debug + Send + Sync + 'static,
           I: Debug + Send + Sync + BatchDataType,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           <I as BatchDataType>::Type: Debug,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO>,
           PI: Debug + InputTensorSize<NI> + BatchDataType +
@@ -547,7 +547,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> BatchPreTrainBase for Lin
              BatchPreTrainBase<BatchPreOutput=<PI as BatchDataType>::Type>,
           U: Default + Clone + Copy + Debug + Send + Sync + 'static,
           I: Debug + Send + Sync + BatchDataType,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           <PI as BatchDataType>::Type: BatchSize,
           <I as BatchDataType>::Type: Debug,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO>,
@@ -572,7 +572,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> BatchPreTrain for LinearL
              BatchPreTrain,
           U: Default + Clone + Copy + Debug + Send + Sync + 'static,
           I: Debug + Send + Sync + BatchDataType,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           <I as BatchDataType>::Type: Debug,
           <PI as BatchDataType>::Type: BatchSize,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO>,
@@ -604,7 +604,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> BatchBackwardBase for Lin
           C: Debug,
           BC: Debug,
           PI: BatchDataType + InputTensorSize<NI> + InputTensorScalar + OutputTensorScalar,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           <I as BatchDataType>::Type: Debug,
           <PI as BatchDataType>::Type: BatchSize,
           <PI as BatchDataType>::Type: IntoConverter,
@@ -616,10 +616,10 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> BatchBackwardBase for Lin
        <D as DeviceLinear<U,C,BC,PI,NI,NO>>::BatchOutput: Debug,
           [();NI]: TensorSize,
           [();NO]: TensorSize,
-          for<'a> &'a <OP as Optimizer<U,D>>::InternalType: From<&'a C>,
-          for<'a> &'a <OP as Optimizer<U,D>>::InternalType: From<&'a BC>,
-          for<'a> <OP as Optimizer<U,D>>::InternalUpdateType<'a>: From<&'a mut C>,
-          for<'a> <OP as Optimizer<U,D>>::InternalUpdateType<'a>: From<&'a mut BC> {
+          for<'a> &'a <OP as Optimizer<U,D,D::Optimizer>>::InternalType: From<&'a C>,
+          for<'a> &'a <OP as Optimizer<U,D,D::Optimizer>>::InternalType: From<&'a BC>,
+          for<'a> <OP as Optimizer<U,D,D::Optimizer>>::InternalUpdateType<'a>: From<&'a mut C>,
+          for<'a> <OP as Optimizer<U,D,D::Optimizer>>::InternalUpdateType<'a>: From<&'a mut BC> {
     type BatchLossInput = <D as DeviceLinear<U,C,BC,PI,NI,NO>>::BatchOutput;
     type BatchLossOutput = <P as BatchBackwardBase>::BatchLossOutput;
 }
@@ -634,7 +634,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> BatchBackward<U> for Line
           C: Debug,
           BC: Debug,
           PI: BatchDataType + InputTensorSize<NI> + InputTensorScalar + OutputTensorScalar,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           <I as BatchDataType>::Type: Debug,
           <PI as BatchDataType>::Type: BatchSize,
           <PI as BatchDataType>::Type: IntoConverter,
@@ -646,10 +646,10 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> BatchBackward<U> for Line
           <D as DeviceLinear<U,C,BC,PI,NI,NO>>::BatchOutput: Debug,
           [();NI]: TensorSize,
           [();NO]: TensorSize,
-          for<'a> &'a <OP as Optimizer<U,D>>::InternalType: From<&'a C>,
-          for<'a> &'a <OP as Optimizer<U,D>>::InternalType: From<&'a BC>,
-          for<'a> <OP as Optimizer<U,D>>::InternalUpdateType<'a>: From<&'a mut C>,
-          for<'a> <OP as Optimizer<U,D>>::InternalUpdateType<'a>: From<&'a mut BC> {
+          for<'a> &'a <OP as Optimizer<U,D,D::Optimizer>>::InternalType: From<&'a C>,
+          for<'a> &'a <OP as Optimizer<U,D,D::Optimizer>>::InternalType: From<&'a BC>,
+          for<'a> <OP as Optimizer<U,D,D::Optimizer>>::InternalUpdateType<'a>: From<&'a mut C>,
+          for<'a> <OP as Optimizer<U,D,D::Optimizer>>::InternalUpdateType<'a>: From<&'a mut BC> {
     fn batch_backward(&mut self, input: Self::BatchLossInput, stack: Self::BatchOutStack)
         -> Result<(<Self as BatchBackwardBase>::BatchLossOutput,<Self as UpdateWeight>::GradientStack), TrainingError> {
         let (s, _) = stack.pop();
@@ -678,7 +678,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> OnStep for LinearLayer<U,
           D: Device<U>,
           I: Debug + Send + Sync,
           PI: Debug,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           [();NI]: TensorSize,
           [();NO]: TensorSize {
     fn on_step(&mut self, step: usize) -> Result<(), TrainingError> {
@@ -700,7 +700,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> PersistProgress<TextFileP
           U: Default + Clone + Copy + Debug + Send + Sync + 'static + FromStr,
           I: Debug + Send + Sync,
           PI: Debug + InputTensorSize<NI> + BatchDataType,
-          OP: Optimizer<U,D> + Persistence<TextFilePersistence,Specialized>,
+          OP: Optimizer<U,D,D::Optimizer> + Persistence<TextFilePersistence,Specialized>,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO>,
           TextRecord: From<U>,
           ModelLoadError: From<<U as FromStr>::Err>,
@@ -741,7 +741,7 @@ impl<T,U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> PersistProgress<T,Linea
           U: Default + Clone + Copy + Debug + Send + Sync + 'static,
           I: Debug + Send + Sync,
           PI: Debug + InputTensorSize<NI> + BatchDataType,
-          OP: Optimizer<U,D> + Persistence<T,Linear>,
+          OP: Optimizer<U,D,D::Optimizer> + Persistence<T,Linear>,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO>,
           [();NI]: TensorSize,
           [();NO]: TensorSize {
@@ -770,7 +770,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> InputScale for LinearLaye
       U: Default + Clone + Copy + Debug + Send + Sync + 'static,
       I: Debug + Send + Sync,
       PI: Debug + InputTensorSize<NI> + BatchDataType,
-      OP: Optimizer<U,D>,
+      OP: Optimizer<U,D,D::Optimizer>,
       D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO>,
       [();NI]: TensorSize,
       [();NO]: TensorSize {
@@ -787,7 +787,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> BridgeBase for LinearLaye
           I: Debug + Send + Sync,
           PI: Debug + InputTensorSize<NI> + BatchDataType +
           InputTensorScalar<Scalar=U> + OutputTensorScalar<Scalar=U>,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO>,
           <D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output: Debug + BatchDataType + OutputTensorSize<NO> + 'static,
           <<D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output as BatchDataType>::Type: Debug + BatchSize + 'static,
@@ -807,7 +807,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> Bridge for LinearLayer<U,
           I: Debug + Send + Sync,
           PI: Debug + InputTensorSize<NI> + BatchDataType +
               InputTensorScalar<Scalar=U> + OutputTensorScalar<Scalar=U>,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO>,
           <D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output: Debug + BatchDataType + OutputTensorSize<NO> + 'static,
           <<D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output as BatchDataType>::Type: Debug + BatchSize + 'static,
@@ -828,7 +828,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> BridgeRepr for LinearLaye
           I: Debug + Send + Sync,
           PI: Debug + InputTensorSize<NI> + BatchDataType +
           InputTensorScalar<Scalar=U> + OutputTensorScalar<Scalar=U>,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO>,
           <D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output: Debug + BatchDataType + OutputTensorSize<NO> + 'static,
           <<D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output as BatchDataType>::Type: Debug + BatchSize + 'static,
@@ -850,7 +850,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> BatchBridge for LinearLay
           <I as BatchDataType>::Type: Debug,
           PI: Debug + InputTensorSize<NI> + BatchDataType +
               InputTensorScalar<Scalar=U> + OutputTensorScalar<Scalar=U>,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO,BatchOutput=<<D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output as BatchDataType>::Type>,
           <D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output: Debug + BatchDataType + OutputTensorSize<NO> + 'static,
           <<D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output as BatchDataType>::Type: Debug + BatchSize + 'static,
@@ -871,7 +871,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> BatchBridgeRepr for Linea
           <I as BatchDataType>::Type: Debug,
           PI: Debug + InputTensorSize<NI> + BatchDataType +
           InputTensorScalar<Scalar=U> + OutputTensorScalar<Scalar=U>,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO,BatchOutput=<<D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output as BatchDataType>::Type>,
           <D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output: Debug + BatchDataType + OutputTensorSize<NO> + 'static,
           <<D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output as BatchDataType>::Type: Debug + BatchSize + 'static,
@@ -889,7 +889,7 @@ pub trait LinearLayerInstantiation<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:us
           U: Default + Clone + Copy + Debug + Send + Sync + 'static,
           I: Debug + Send + Sync,
           PI: Debug + InputTensorSize<NI> + InputTensorScalar + OutputTensorScalar,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U>,
           [();NI]: TensorSize,
           [();NO]: TensorSize {
@@ -905,7 +905,7 @@ pub trait LinearLayerInstantiation<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:us
     ///
     /// This function may return the following errors
     /// * [`LayerInstantiationError`]
-    fn instantiation<B: OptimizerBuilder<U,D,Output=OP>>(parent:P,device:&D,ui: impl FnMut() -> U, bi: impl FnMut() -> U, b: &B)
+    fn instantiation<B: OptimizerBuilder<U,D,D::Optimizer,Output=OP>>(parent:P,device:&D,ui: impl FnMut() -> U, bi: impl FnMut() -> U, b: &B)
         -> Result<LinearLayer<U,C,BC,P,D,I,PI,OP,NI,NO>,LayerInstantiationError>;
 }
 impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> LinearLayerInstantiation<U,C,BC,P,D,I,PI,OP,NI,NO>
@@ -916,11 +916,11 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> LinearLayerInstantiation<
           U: Default + Clone + Copy + Debug + Send + Sync + 'static,
           I: Debug + Send + Sync,
           PI: Debug + InputTensorSize<NI> + BatchDataType + InputTensorScalar + OutputTensorScalar,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO>,
           [();NI]: TensorSize,
           [();NO]: TensorSize {
-    fn instantiation<B: OptimizerBuilder<U,D,Output=OP>>(parent: P, device:&D, ui: impl FnMut() -> U, bi: impl FnMut() -> U, b: &B)
+    fn instantiation<B: OptimizerBuilder<U,D,D::Optimizer,Output=OP>>(parent: P, device:&D, ui: impl FnMut() -> U, bi: impl FnMut() -> U, b: &B)
         -> Result<LinearLayer<U,C,BC,P,D,I,PI,OP,NI,NO>,LayerInstantiationError> {
         Ok(LinearLayer::<_,_,_,_,_,_,_,_,NI,NO>::new(parent,device,ui,bi,b)?)
     }
@@ -966,8 +966,8 @@ impl<const NI:usize,const NO:usize> LinearLayerBuilder<NI,NO>
               U: Default + Clone + Copy + Debug + Send + Sync + 'static,
               I: Debug + Send + Sync,
               PI: Debug + InputTensorSize<NI> + InputTensorScalar + OutputTensorScalar,
-              OP: Optimizer<U,D>,
-              B: OptimizerBuilder<U,D,Output=OP>,
+              OP: Optimizer<U,D,D::Optimizer>,
+              B: OptimizerBuilder<U,D,D::Optimizer,Output=OP>,
               D: Device<U>,
               LinearLayer<U,C,BC,P,D,I,PI,OP,NI,NO>: LinearLayerInstantiation<U,C,BC,P,D,I,PI,OP,NI,NO> {
 
@@ -1052,7 +1052,7 @@ impl<U,W,C,BC,P,D,I,PI,LI,OP,const NI:usize,const NO:usize> QuantizedLinearLayer
           LI: Debug + BatchDataType + InputTensorScalar + OutputTensorScalar,
           C: Quantizable<W>,
           BC: Quantizable<W>,
-          OP: Optimizer<f32,D>,
+          OP: Optimizer<f32,D,<D as Device<f32>>::Optimizer>,
           i32: From<U>,
           f32: Assume<W>,
           <C as Quantizable<W>>::Quantized: InputTensorScalar<Scalar=W>,
@@ -1071,7 +1071,7 @@ impl<U,W,C,BC,P,D,I,PI,LI,OP,const NI:usize,const NO:usize> QuantizedLinearLayer
         -> Result<QuantizedLinearLayer<U,W,C,BC,P,D,I,PI,LI,OP,NI,NO>, LayerInstantiationError>
         where UI: FnMut() -> f32,
               BI: FnMut() -> f32,
-              B: OptimizerBuilder<f32, D, Output=OP> {
+              B: OptimizerBuilder<f32, D, <D as Device<f32>>::Optimizer, Output=OP> {
         let mut units: Arr2<f32, NI, NO> = Arr2::new();
         let mut bias: Arr<f32, NO> = Arr::new();
 
@@ -1122,7 +1122,7 @@ impl<U,W,C,BC,P,D,I,PI,LI,OP,const NI:usize,const NO:usize> Persistence<TextFile
           PI: Debug + InputTensorSize<NI> + InputTensorScalar<Scalar=U> + OutputTensorScalar<Scalar=U> + BatchDataType,
           LI: Debug + InputTensorScalar + OutputTensorScalar + BatchDataType,
           D: Device<U> + Device<f32> + DeviceQuantizedLinear<U,W,C,BC,PI,NI,NO>,
-          OP: Optimizer<f32,D>,
+          OP: Optimizer<f32,D,<D as Device<f32>>::Optimizer>,
           TextRecord: From<f32>,
           ModelLoadError: From<<f32 as FromStr>::Err>,
           i32: From<U> + From<W>,
@@ -1205,7 +1205,7 @@ impl<T,U,W,C,BC,P,D,I,PI,LI,OP,const NI:usize,const NO:usize> Persistence<T,Line
           PI: Debug + InputTensorSize<NI> + InputTensorScalar<Scalar=U> + OutputTensorScalar<Scalar=U> + BatchDataType,
           LI: Debug + InputTensorScalar + OutputTensorScalar + BatchDataType,
           D: Device<U> + Device<f32> + DeviceQuantizedLinear<U,W,C,BC,PI,NI,NO>,
-          OP: Optimizer<f32,D>,
+          OP: Optimizer<f32,D,<D as Device<f32>>::Optimizer>,
           i32: From<U> + From<W>,
           f32: Assume<W>,
           C: Quantizable<W>,
@@ -1394,7 +1394,7 @@ impl<U,W,C,BC,P,D,I,PI,LI,OP,const NI:usize,const NO:usize> BackwardBase
           I: Debug + Send + Sync,
           C: Debug,
           BC: Debug,
-          OP: Optimizer<f32,D>,
+          OP: Optimizer<f32,D,<D as Device<f32>>::Optimizer>,
           PI: Debug + InputTensorSize<NI> + BatchDataType +
               InputTensorScalar<Scalar=U> + OutputTensorScalar<Scalar=U> + 'static,
           LI: Debug + BatchDataType +
@@ -1409,10 +1409,10 @@ impl<U,W,C,BC,P,D,I,PI,LI,OP,const NI:usize,const NO:usize> BackwardBase
           <D as DeviceQuantizedLinear<U,W,C,BC,PI,NI,NO>>::LossOutput: BatchDataType + Debug,
           <<D as DeviceQuantizedLinear<U,W,C,BC,PI,NI,NO>>::LossOutput as BatchDataType>::Type: BatchSize + Debug,
           D::Output: OutputTensorSize<NO>,
-          for<'a> &'a <OP as Optimizer<f32,D>>::InternalType: From<&'a C>,
-          for<'a> &'a <OP as Optimizer<f32,D>>::InternalType: From<&'a BC>,
-          for<'a> <OP as Optimizer<f32,D>>::InternalUpdateType<'a>: From<&'a mut C>,
-          for<'a> <OP as Optimizer<f32,D>>::InternalUpdateType<'a>: From<&'a mut BC> ,
+          for<'a> &'a <OP as Optimizer<f32,D,<D as Device<f32>>::Optimizer>>::InternalType: From<&'a C>,
+          for<'a> &'a <OP as Optimizer<f32,D,<D as Device<f32>>::Optimizer>>::InternalType: From<&'a BC>,
+          for<'a> <OP as Optimizer<f32,D,<D as Device<f32>>::Optimizer>>::InternalUpdateType<'a>: From<&'a mut C>,
+          for<'a> <OP as Optimizer<f32,D,<D as Device<f32>>::Optimizer>>::InternalUpdateType<'a>: From<&'a mut BC> ,
           [();NI]: TensorSize,
           [();NO]: TensorSize {
     type LossInputScalar = f32;
@@ -1433,7 +1433,7 @@ impl<U,W,C,BC,P,D,I,PI,LI,OP,const NI:usize,const NO:usize> BackwardAll<f32>
           I: Debug + Send + Sync,
           C: Debug,
           BC: Debug,
-          OP: Optimizer<f32,D>,
+          OP: Optimizer<f32,D,<D as Device<f32>>::Optimizer>,
           PI: Debug + InputTensorSize<NI> + BatchDataType +
               InputTensorScalar<Scalar=U> + OutputTensorScalar<Scalar=U> + 'static,
           LI: Debug + BatchDataType + InputTensorScalar<Scalar=f32> + OutputTensorScalar<Scalar=f32>,
@@ -1447,10 +1447,10 @@ impl<U,W,C,BC,P,D,I,PI,LI,OP,const NI:usize,const NO:usize> BackwardAll<f32>
           <D as DeviceQuantizedLinear<U,W,C,BC,PI,NI,NO>>::LossOutput: BatchDataType + Debug,
           <<D as DeviceQuantizedLinear<U,W,C,BC,PI,NI,NO>>::LossOutput as BatchDataType>::Type: BatchSize + Debug,
           D::Output: OutputTensorSize<NO>,
-          for<'a> &'a <OP as Optimizer<f32,D>>::InternalType: From<&'a C>,
-          for<'a> &'a <OP as Optimizer<f32,D>>::InternalType: From<&'a BC>,
-          for<'a> <OP as Optimizer<f32,D>>::InternalUpdateType<'a>: From<&'a mut C>,
-          for<'a> <OP as Optimizer<f32,D>>::InternalUpdateType<'a>: From<&'a mut BC>,
+          for<'a> &'a <OP as Optimizer<f32,D,<D as Device<f32>>::Optimizer>>::InternalType: From<&'a C>,
+          for<'a> &'a <OP as Optimizer<f32,D,<D as Device<f32>>::Optimizer>>::InternalType: From<&'a BC>,
+          for<'a> <OP as Optimizer<f32,D,<D as Device<f32>>::Optimizer>>::InternalUpdateType<'a>: From<&'a mut C>,
+          for<'a> <OP as Optimizer<f32,D,<D as Device<f32>>::Optimizer>>::InternalUpdateType<'a>: From<&'a mut BC>,
           for<'a> <P as Bridge>::RealMapper<'a>: Deref<Target=<D as DeviceQuantizedLinear<U,W,C,BC,PI,NI,NO>>::RealInput>,
           [();NI]: TensorSize,
           [();NO]: TensorSize {
@@ -1571,7 +1571,7 @@ impl<U,W,C,BC,P,D,I,PI,LI,OP,const NI:usize,const NO:usize> UpdateWeight
           I: Debug + Send + Sync,
           C: Debug,
           BC: Debug,
-          OP: Optimizer<f32,D>,
+          OP: Optimizer<f32,D,<D as Device<f32>>::Optimizer>,
           PI: Debug + InputTensorSize<NI> + BatchDataType +
               InputTensorScalar<Scalar=U> + OutputTensorScalar<Scalar=U> + 'static,
           LI: Debug + BatchDataType + InputTensorScalar<Scalar=f32> + OutputTensorScalar<Scalar=f32>,
@@ -1587,10 +1587,10 @@ impl<U,W,C,BC,P,D,I,PI,LI,OP,const NI:usize,const NO:usize> UpdateWeight
           [();NO]: TensorSize,
           <C as Quantizable<W>>::Quantized: InputTensorScalar<Scalar=W>,
           <BC as Quantizable<W>>::Quantized: InputTensorScalar<Scalar=W>,
-          for<'a> &'a <OP as Optimizer<f32,D>>::InternalType: From<&'a C>,
-          for<'a> &'a <OP as Optimizer<f32,D>>::InternalType: From<&'a BC>,
-          for<'a> <OP as Optimizer<f32,D>>::InternalUpdateType<'a>: From<&'a mut C>,
-          for<'a> <OP as Optimizer<f32,D>>::InternalUpdateType<'a>: From<&'a mut BC> {
+          for<'a> &'a <OP as Optimizer<f32,D,<D as Device<f32>>::Optimizer>>::InternalType: From<&'a C>,
+          for<'a> &'a <OP as Optimizer<f32,D,<D as Device<f32>>::Optimizer>>::InternalType: From<&'a BC>,
+          for<'a> <OP as Optimizer<f32,D,<D as Device<f32>>::Optimizer>>::InternalUpdateType<'a>: From<&'a mut C>,
+          for<'a> <OP as Optimizer<f32,D,<D as Device<f32>>::Optimizer>>::InternalUpdateType<'a>: From<&'a mut BC> {
     type GradientStack = Cons<<P as UpdateWeight>::GradientStack,(C,BC)>;
 
     fn update_weight(&mut self, stack: Self::GradientStack, batch_size: usize) -> Result<(), TrainingError> {
@@ -1770,7 +1770,7 @@ impl<U,W,C,BC,P,D,I,PI,LI,OP,const NI:usize,const NO:usize> BatchBackwardBase
           BC: Debug,
           PI: BatchDataType + InputTensorSize<NI> + InputTensorScalar<Scalar=U> + OutputTensorScalar<Scalar=U> + Debug + 'static,
           LI: BatchDataType + Debug + InputTensorScalar<Scalar=f32> + OutputTensorScalar<Scalar=f32>,
-          OP: Optimizer<f32,D>,
+          OP: Optimizer<f32,D,<D as Device<f32>>::Optimizer>,
           <I as BatchDataType>::Type: Debug,
           <PI as BatchDataType>::Type: BatchSize + IntoConverter + Debug + 'static,
           <LI as BatchDataType>::Type: BatchSize + Debug,
@@ -1787,10 +1787,10 @@ impl<U,W,C,BC,P,D,I,PI,LI,OP,const NI:usize,const NO:usize> BatchBackwardBase
           [();NO]: TensorSize,
           f32: Assume<W>,
           i32: From<U>,
-          for<'a> &'a <OP as Optimizer<f32,D>>::InternalType: From<&'a C>,
-          for<'a> &'a <OP as Optimizer<f32,D>>::InternalType: From<&'a BC>,
-          for<'a> <OP as Optimizer<f32,D>>::InternalUpdateType<'a>: From<&'a mut C>,
-          for<'a> <OP as Optimizer<f32,D>>::InternalUpdateType<'a>: From<&'a mut BC> {
+          for<'a> &'a <OP as Optimizer<f32,D,<D as Device<f32>>::Optimizer>>::InternalType: From<&'a C>,
+          for<'a> &'a <OP as Optimizer<f32,D,<D as Device<f32>>::Optimizer>>::InternalType: From<&'a BC>,
+          for<'a> <OP as Optimizer<f32,D,<D as Device<f32>>::Optimizer>>::InternalUpdateType<'a>: From<&'a mut C>,
+          for<'a> <OP as Optimizer<f32,D,<D as Device<f32>>::Optimizer>>::InternalUpdateType<'a>: From<&'a mut BC> {
     type BatchLossInput = <D as DeviceQuantizedLinear<U,W,C,BC,PI,NI,NO>>::BatchLossInput;
     type BatchLossOutput = <P as BatchBackwardBase>::BatchLossOutput;
 }
@@ -1814,7 +1814,7 @@ impl<U,W,C,BC,P,D,I,PI,LI,OP,const NI:usize,const NO:usize> BatchBackward<f32>
           BC: Debug,
           PI: BatchDataType + InputTensorSize<NI> + InputTensorScalar<Scalar=U> + OutputTensorScalar<Scalar=U> + Debug + 'static,
           LI: BatchDataType + Debug + InputTensorScalar<Scalar=f32> + OutputTensorScalar<Scalar=f32>,
-          OP: Optimizer<f32,D>,
+          OP: Optimizer<f32,D,<D as Device<f32>>::Optimizer>,
           D: Device<U> + Device<f32> + DeviceQuantizedLinear<U,W,C,BC,PI,NI,NO,LossInput=LI> +
              DeviceBatchAveraging<C,f32> + DeviceBatchAveraging<BC,f32>,
           C: Quantizable<W>,
@@ -1831,10 +1831,10 @@ impl<U,W,C,BC,P,D,I,PI,LI,OP,const NI:usize,const NO:usize> BatchBackward<f32>
           [();NO]: TensorSize,
           f32: Assume<W>,
           i32: From<U>,
-          for<'a> &'a <OP as Optimizer<f32,D>>::InternalType: From<&'a C>,
-          for<'a> &'a <OP as Optimizer<f32,D>>::InternalType: From<&'a BC>,
-          for<'a> <OP as Optimizer<f32,D>>::InternalUpdateType<'a>: From<&'a mut C>,
-          for<'a> <OP as Optimizer<f32,D>>::InternalUpdateType<'a>: From<&'a mut BC>,
+          for<'a> &'a <OP as Optimizer<f32,D,<D as Device<f32>>::Optimizer>>::InternalType: From<&'a C>,
+          for<'a> &'a <OP as Optimizer<f32,D,<D as Device<f32>>::Optimizer>>::InternalType: From<&'a BC>,
+          for<'a> <OP as Optimizer<f32,D,<D as Device<f32>>::Optimizer>>::InternalUpdateType<'a>: From<&'a mut C>,
+          for<'a> <OP as Optimizer<f32,D,<D as Device<f32>>::Optimizer>>::InternalUpdateType<'a>: From<&'a mut BC>,
           for<'a> <P as BatchBridge>::BatchRealMapper<'a>: Deref<Target=<D as DeviceQuantizedLinear<U,W,C,BC,PI,NI,NO>>::BatchRealInput> {
     fn batch_backward(&mut self, input: Self::BatchLossInput, stack: Self::BatchOutStack)
         -> Result<(<Self as BatchBackwardBase>::BatchLossOutput,<Self as UpdateWeight>::GradientStack), TrainingError> {
@@ -1871,7 +1871,7 @@ impl<U,W,C,BC,P,D,I,PI,LI,OP,const NI:usize,const NO:usize> OnStep
           LI: Debug + BatchDataType + InputTensorScalar<Scalar=f32> + OutputTensorScalar<Scalar=f32>,
           C: Quantizable<W>,
           BC: Quantizable<W>,
-          OP: Optimizer<f32,D>,
+          OP: Optimizer<f32,D,<D as Device<f32>>::Optimizer>,
           [();NI]: TensorSize,
           [();NO]: TensorSize {
     fn on_step(&mut self, step: usize) -> Result<(), TrainingError> {
@@ -1896,7 +1896,7 @@ impl<U,W,C,BC,P,D,I,PI,LI,OP,const NI:usize,const NO:usize> PersistProgress<Text
           I: Debug + Send + Sync,
           PI: Debug + InputTensorSize<NI> + InputTensorScalar<Scalar=U> + OutputTensorScalar<Scalar=U> + BatchDataType,
           LI: Debug + BatchDataType + InputTensorScalar<Scalar=f32> + OutputTensorScalar<Scalar=f32>,
-          OP: Optimizer<f32,D> + Persistence<TextFilePersistence,Specialized>,
+          OP: Optimizer<f32,D,<D as Device<f32>>::Optimizer> + Persistence<TextFilePersistence,Specialized>,
           D: Device<U> + Device<f32> + DeviceQuantizedLinear<U,W,C,BC,PI,NI,NO>,
           C: Quantizable<W>,
           BC: Quantizable<W>,
@@ -1941,7 +1941,7 @@ impl<T,U,W,C,BC,P,D,I,PI,LI,OP,const NI:usize,const NO:usize> PersistProgress<T,
           I: Debug + Send + Sync,
           PI: Debug + InputTensorSize<NI> + InputTensorScalar<Scalar=U> + OutputTensorScalar<Scalar=U> + BatchDataType,
           LI: Debug + BatchDataType + InputTensorScalar<Scalar=f32> + OutputTensorScalar<Scalar=f32>,
-          OP: Optimizer<f32,D> + Persistence<T,Linear>,
+          OP: Optimizer<f32,D,<D as Device<f32>>::Optimizer> + Persistence<T,Linear>,
           D: Device<U> + Device<f32> + DeviceQuantizedLinear<U,W,C,BC,PI,NI,NO>,
           C: Quantizable<W>,
           BC: Quantizable<W>,
@@ -2215,7 +2215,7 @@ pub trait QuantizedLinearLayerInstantiation<U,W,C,BC,P,D,I,PI,LI,OP,const NI:usi
           I: Debug + Send + Sync,
           PI: Debug + InputTensorSize<NI> + InputTensorScalar<Scalar=U> + OutputTensorScalar<Scalar=U> + BatchDataType,
           LI: Debug + BatchDataType + InputTensorScalar + OutputTensorScalar,
-          OP: Optimizer<f32,D>,
+          OP: Optimizer<f32,D,<D as Device<f32>>::Optimizer>,
           D: Device<U> + Device<f32> + DeviceQuantizedLinear<U,W,C,BC,PI,NI,NO>,
           C: Quantizable<W>,
           BC: Quantizable<W>,
@@ -2233,7 +2233,7 @@ pub trait QuantizedLinearLayerInstantiation<U,W,C,BC,P,D,I,PI,LI,OP,const NI:usi
     ///
     /// This function may return the following errors
     /// * [`LayerInstantiationError`]
-    fn instantiation<B: OptimizerBuilder<f32,D,Output=OP>>(parent:P,device:&D,ui: impl FnMut() -> f32, bi: impl FnMut() -> f32, b: &B)
+    fn instantiation<B: OptimizerBuilder<f32,D,<D as Device<f32>>::Optimizer,Output=OP>>(parent:P,device:&D,ui: impl FnMut() -> f32, bi: impl FnMut() -> f32, b: &B)
         -> Result<QuantizedLinearLayer<U,W,C,BC,P,D,I,PI,LI,OP,NI,NO>,LayerInstantiationError>;
 }
 impl<U,W,C,BC,P,D,I,PI,LI,OP,const NI:usize,const NO:usize> QuantizedLinearLayerInstantiation<U,W,C,BC,P,D,I,PI,LI,OP,NI,NO>
@@ -2246,7 +2246,7 @@ impl<U,W,C,BC,P,D,I,PI,LI,OP,const NI:usize,const NO:usize> QuantizedLinearLayer
           I: Debug + Send + Sync,
           PI: Debug + InputTensorSize<NI> + BatchDataType + InputTensorScalar<Scalar=U> + OutputTensorScalar<Scalar=U>,
           LI: Debug + BatchDataType + InputTensorScalar + OutputTensorScalar,
-          OP: Optimizer<f32,D>,
+          OP: Optimizer<f32,D,<D as Device<f32>>::Optimizer>,
           D: Device<U> + Device<f32> + DeviceQuantizedLinear<U,W,C,BC,PI,NI,NO>,
           C: Quantizable<W>,
           BC: Quantizable<W>,
@@ -2256,7 +2256,7 @@ impl<U,W,C,BC,P,D,I,PI,LI,OP,const NI:usize,const NO:usize> QuantizedLinearLayer
           f32: Assume<W>,
           [();NI]: TensorSize,
           [();NO]: TensorSize {
-    fn instantiation<B: OptimizerBuilder<f32,D,Output=OP>>(parent: P, device:&D, ui: impl FnMut() -> f32, bi: impl FnMut() -> f32, b: &B)
+    fn instantiation<B: OptimizerBuilder<f32,D,<D as Device<f32>>::Optimizer,Output=OP>>(parent: P, device:&D, ui: impl FnMut() -> f32, bi: impl FnMut() -> f32, b: &B)
         -> Result<QuantizedLinearLayer<U,W,C,BC,P,D,I,PI,LI,OP,NI,NO>,LayerInstantiationError> {
         Ok(QuantizedLinearLayer::<_,_,_,_,_,_,_,_,_,_,NI,NO>::new(parent,device,ui,bi,b)?)
     }
@@ -2307,11 +2307,11 @@ impl<W,U,const NI:usize,const NO:usize> QuantizedLinearLayerBuilder<W,U,NI,NO>
               I: Debug + Send + Sync,
               PI: Debug + InputTensorSize<NI> + InputTensorScalar<Scalar=U> + OutputTensorScalar<Scalar=U> + BatchDataType,
               LI: Debug + InputTensorScalar + OutputTensorScalar + BatchDataType,
-              OP: Optimizer<f32,D>,
+              OP: Optimizer<f32,D,<D as Device<f32>>::Optimizer>,
               D: Device<U> + Device<f32> + DeviceQuantizedLinear<U,W,C,BC,PI,NI,NO>,
               C: Quantizable<W>,
               BC: Quantizable<W>,
-              B: OptimizerBuilder<f32,D,Output=OP>,
+              B: OptimizerBuilder<f32,D,<D as Device<f32>>::Optimizer,Output=OP>,
               i32: From<W>,
               [();NI]: TensorSize,
               [();NO]: TensorSize,
@@ -2836,7 +2836,7 @@ pub struct DiffLinearLayer<'a,U,C,BC,P,OP,D,I,DI,PI,const NI:usize,const NO:usiz
           I: Debug + Send + Sync,
           DI: Debug,
           PI: Debug,
-          OP: Optimizer<U,D> {
+          OP: Optimizer<U,D,D::Optimizer> {
     u:PhantomData<U>,
     pi:PhantomData<PI>,
     di:PhantomData<DI>,
@@ -2858,7 +2858,7 @@ impl<'a,U,C,BC,P,OP,D,I,DI,PI,const NI:usize,const NO:usize> InputTensorScalar
           I: Debug + Send + Sync,
           DI: Debug,
           PI: Debug,
-          OP: Optimizer<U,D> {
+          OP: Optimizer<U,D,D::Optimizer> {
     type Scalar = U;
 }
 impl<'a,U,C,BC,P,OP,D,I,DI,PI,const NI:usize,const NO:usize> OutputTensorScalar
@@ -2871,7 +2871,7 @@ impl<'a,U,C,BC,P,OP,D,I,DI,PI,const NI:usize,const NO:usize> OutputTensorScalar
           I: Debug + Send + Sync,
           DI: Debug,
           PI: Debug,
-          OP: Optimizer<U,D> {
+          OP: Optimizer<U,D,D::Optimizer> {
     type Scalar = U;
 }
 impl<'a,U,C,BC,P,OP,D,I,DI,PI,const NI:usize,const NO:usize> DiffLinearLayer<'a,U,C,BC,P,OP,D,I,DI,PI,NI,NO>
@@ -2883,7 +2883,7 @@ impl<'a,U,C,BC,P,OP,D,I,DI,PI,const NI:usize,const NO:usize> DiffLinearLayer<'a,
           I: Debug + Send + Sync,
           PI: Debug + InputTensorSize<NI> + BatchDataType,
           DI: Debug,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO> {
     /// Create and return an instance of DiffLinearLayer
     /// # Arguments
@@ -2894,7 +2894,7 @@ impl<'a,U,C,BC,P,OP,D,I,DI,PI,const NI:usize,const NO:usize> DiffLinearLayer<'a,
     /// * `b` - optimizer builder
     pub fn new<UI,BI,B>(parent:P,device:&D,mut ui:UI,mut bi:BI, b: &B)
         -> Result<DiffLinearLayer<'a,U,C,BC,P,OP,D,I,DI,PI,NI,NO>,LayerInstantiationError>
-        where UI: FnMut() -> U, BI: FnMut() -> U, B: OptimizerBuilder<U,D,Output=OP> {
+        where UI: FnMut() -> U, BI: FnMut() -> U, B: OptimizerBuilder<U,D,D::Optimizer,Output=OP> {
 
         let mut units:Arr2<U,NI,NO> = Arr2::new();
         let mut bias:Arr<U,NO> = Arr::new();
@@ -2936,7 +2936,7 @@ impl<'a,U,C,BC,P,OP,D,I,DI,PI,const NI:usize,const NO:usize> Persistence<TextFil
           I: Debug + Send + Sync,
           PI: Debug + InputTensorSize<NI> + BatchDataType,
           DI: Debug,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO>,
           TextRecord: From<U>,
           ModelLoadError: From<<U as FromStr>::Err> {
@@ -3000,7 +3000,7 @@ impl<'a,T,U,C,BC,P,OP,D,I,DI,PI,const NI:usize,const NO:usize> Persistence<T,Lin
           I: Debug + Send + Sync,
           PI: Debug + InputTensorSize<NI> + BatchDataType,
           DI: Debug,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO> {
     fn load(&mut self, persistence: &mut T) -> Result<(), ModelLoadError> {
         self.parent.load(persistence)?;
@@ -3053,7 +3053,7 @@ impl<'a,U,C,BC,P,OP,D,I,DI,PI,const NI:usize,const NO:usize> ForwardAll for Diff
           I: Debug + Send + Sync,
           DI: Debug,
           PI: Debug + InputTensorSize<NI> + BatchDataType,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceDiffLinear<'a,U,DI,C,NI,NO> + DeviceLinear<U,C,BC,PI,NI,NO> {
     type Input = I;
     type Output = <D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output;
@@ -3073,7 +3073,7 @@ impl<'a,U,C,BC,P,OP,D,I,DI,PI,const NI:usize,const NO:usize> PreTrainBase for Di
           I: Debug + Send + Sync,
           DI: Debug,
           PI: Debug + InputTensorSize<NI> + BatchDataType,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceDiffLinear<'a,U,DI,C,NI,NO> + DeviceLinear<U,C,BC,PI,NI,NO>,
           <D as DeviceDiffLinear<'a,U,DI,C,NI,NO>>::Output: OutputTensorSize<NO> + Debug + 'static {
     type PreOutput = <D as DeviceLinear<U, C, BC, PI, NI, NO>>::Output;
@@ -3088,7 +3088,7 @@ impl<'a,U,C,BC,P,OP,D,I,DI,PI,const NI:usize,const NO:usize> PreTrain for DiffLi
           I: Debug + Send + Sync,
           DI: Debug,
           PI: Debug + InputTensorSize<NI> + BatchDataType,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceDiffLinear<'a,U,DI,C,NI,NO> + DeviceLinear<U,C,BC,PI,NI,NO>,
           <D as DeviceDiffLinear<'a,U,DI,C,NI,NO>>::Output: OutputTensorSize<NO> + Debug + 'static {
     fn pre_train(&self, input: Self::Input) -> Result<Self::OutStack, EvaluateError> {
@@ -3112,15 +3112,15 @@ impl<'a,U,C,BC,P,D,OP,I,DI,PI,const NI:usize,const NO:usize> BackwardBase for Di
           PI: Debug + InputTensorSize<NI> + BatchDataType,
           C: Debug,
           BC: Debug,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceDiffLinear<'a,U,DI,C,NI,NO> + DeviceLinear<U,C,BC,PI,NI,NO> +
           DeviceBatchAveraging<C,U> + DeviceBatchAveraging<BC,U>,
           <D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output: OutputTensorSize<NO> + Debug + 'static,
           BC: From<<D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output>,
-          for<'b> &'b <OP as Optimizer<U,D>>::InternalType: From<&'b C>,
-          for<'b> &'b <OP as Optimizer<U,D>>::InternalType: From<&'b BC>,
-          for<'b> <OP as Optimizer<U,D>>::InternalUpdateType<'b>: From<&'b mut C>,
-          for<'b> <OP as Optimizer<U,D>>::InternalUpdateType<'b>: From<&'b mut BC>,
+          for<'b> &'b <OP as Optimizer<U,D,D::Optimizer>>::InternalType: From<&'b C>,
+          for<'b> &'b <OP as Optimizer<U,D,D::Optimizer>>::InternalType: From<&'b BC>,
+          for<'b> <OP as Optimizer<U,D,D::Optimizer>>::InternalUpdateType<'b>: From<&'b mut C>,
+          for<'b> <OP as Optimizer<U,D,D::Optimizer>>::InternalUpdateType<'b>: From<&'b mut BC>,
           Self: ForwardAll + PreTrain<OutStack=Cons<<P as PreTrainBase>::OutStack,BC>> {
     type LossInputScalar = U;
     type LossInput = <D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output;
@@ -3136,15 +3136,15 @@ impl<'a,U,C,BC,P,D,OP,I,DI,PI,const NI:usize,const NO:usize> BackwardAll<U> for 
           PI: Debug + InputTensorSize<NI> + BatchDataType,
           C: Debug,
           BC: Debug,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceDiffLinear<'a,U,DI,C,NI,NO> + DeviceLinear<U,C,BC,PI,NI,NO> +
              DeviceBatchAveraging<C,U> + DeviceBatchAveraging<BC,U>,
           <D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output: OutputTensorSize<NO> + Debug + 'static,
           BC: From<<D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output>,
-          for<'b> &'b <OP as Optimizer<U,D>>::InternalType: From<&'b C>,
-          for<'b> &'b <OP as Optimizer<U,D>>::InternalType: From<&'b BC>,
-          for<'b> <OP as Optimizer<U,D>>::InternalUpdateType<'b>: From<&'b mut C>,
-          for<'b> <OP as Optimizer<U,D>>::InternalUpdateType<'b>: From<&'b mut BC>,
+          for<'b> &'b <OP as Optimizer<U,D,D::Optimizer>>::InternalType: From<&'b C>,
+          for<'b> &'b <OP as Optimizer<U,D,D::Optimizer>>::InternalType: From<&'b BC>,
+          for<'b> <OP as Optimizer<U,D,D::Optimizer>>::InternalUpdateType<'b>: From<&'b mut C>,
+          for<'b> <OP as Optimizer<U,D,D::Optimizer>>::InternalUpdateType<'b>: From<&'b mut BC>,
           Self: ForwardAll + PreTrain<OutStack=Cons<<P as PreTrainBase>::OutStack,BC>> {
     type LossOutput = <P as BackwardAll<()>>::LossOutput;
 
@@ -3175,12 +3175,12 @@ impl<'a,U,C,BC,P,D,OP,I,DI,PI,const NI:usize,const NO:usize> UpdateWeight for Di
           PI: Debug + InputTensorSize<NI> + BatchDataType,
           C: Debug,
           BC: Debug,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceBatchAveraging<C,U> + DeviceBatchAveraging<BC,U>,
-          for<'b> &'b <OP as Optimizer<U,D>>::InternalType: From<&'b C>,
-          for<'b> &'b <OP as Optimizer<U,D>>::InternalType: From<&'b BC>,
-          for<'b> <OP as Optimizer<U,D>>::InternalUpdateType<'b>: From<&'b mut C>,
-          for<'b> <OP as Optimizer<U,D>>::InternalUpdateType<'b>: From<&'b mut BC> {
+          for<'b> &'b <OP as Optimizer<U,D,D::Optimizer>>::InternalType: From<&'b C>,
+          for<'b> &'b <OP as Optimizer<U,D,D::Optimizer>>::InternalType: From<&'b BC>,
+          for<'b> <OP as Optimizer<U,D,D::Optimizer>>::InternalUpdateType<'b>: From<&'b mut C>,
+          for<'b> <OP as Optimizer<U,D,D::Optimizer>>::InternalUpdateType<'b>: From<&'b mut BC> {
     type GradientStack = Cons<<P as UpdateWeight>::GradientStack,(C,BC)>;
 
     fn update_weight(&mut self, stack: Self::GradientStack, batch_size: usize) -> Result<(), TrainingError> {
@@ -3207,7 +3207,7 @@ impl<'a,U,C,BC,P,D,OP,I,DI,PI,const NI:usize,const NO:usize> PartialForward for 
           I: Debug + Send + Sync,
           DI: Debug,
           PI: Debug + InputTensorSize<NI> + BatchDataType,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           Self: ForwardAll<Input=I> +
                 PreTrain {
     type PartialInput = <D as DeviceDiffLinear<'a,U,DI,C,NI,NO>>::Output;
@@ -3236,7 +3236,7 @@ impl<'a,U,C,BC,P,D,OP,I,DI,PI,const NI:usize,const NO:usize> ForwardDiff for Dif
           I: Debug + Send + Sync,
           DI: Debug,
           PI: Debug + InputTensorSize<NI> + BatchDataType,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           Self: ForwardAll<Input=I,Output=<D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output> +
                 PreTrain {
     fn forward_diff(&self, input: Self::DiffInput, partial_input: &Self::PartialInput) -> Result<Self::Output, EvaluateError> {
@@ -3255,7 +3255,7 @@ impl<'a,U,C,BC,P,D,OP,I,DI,PI,const NI:usize,const NO:usize> ContinueForward for
           I: Debug + Send + Sync,
           DI: Debug,
           PI: Debug + InputTensorSize<NI> + BatchDataType,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           Self: ForwardAll<Input=I,Output=Self::PartialInput> +
                 PreTrain {
     fn continue_forward(&self, input: &Self::PartialInput) -> Result<Self::Output, EvaluateError> {
@@ -3271,7 +3271,7 @@ impl<'a,U,C,BC,P,OP,D,I,DI,PI,const NI:usize,const NO:usize> OnStep for DiffLine
           I: Debug + Send + Sync,
           DI: Debug,
           PI: Debug,
-          OP: Optimizer<U,D> {
+          OP: Optimizer<U,D,D::Optimizer> {
     fn on_step(&mut self, step: usize) -> Result<(), TrainingError> {
         self.unit_optimizer.on_step(step)?;
         self.bias_optimizer.on_step(step)?;
@@ -3294,7 +3294,7 @@ impl<'a,U,C,BC,P,OP,D,I,DI,PI,const NI:usize,const NO:usize> PersistProgress<Tex
           I: Debug + Send + Sync,
           PI: Debug + InputTensorSize<NI> + BatchDataType,
           DI: Debug,
-          OP: Optimizer<U,D> + Persistence<TextFilePersistence,Specialized>,
+          OP: Optimizer<U,D,D::Optimizer> + Persistence<TextFilePersistence,Specialized>,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO>,
           TextRecord: From<U>,
           ModelLoadError: From<<U as FromStr>::Err> {
@@ -3335,7 +3335,7 @@ impl<'a,T,U,C,BC,P,OP,D,I,DI,PI,const NI:usize,const NO:usize> PersistProgress<T
           I: Debug + Send + Sync,
           PI: Debug + InputTensorSize<NI> + BatchDataType,
           DI: Debug,
-          OP: Optimizer<U,D> + Persistence<T,Linear>,
+          OP: Optimizer<U,D,D::Optimizer> + Persistence<T,Linear>,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO> {
     fn load_progress(&mut self, persistence: &mut T) -> Result<(), TrainingError> {
         self.parent.load_progress(persistence)?;
@@ -3365,7 +3365,7 @@ impl<'a,U,C,BC,P,OP,D,I,DI,PI,const NI:usize,const NO:usize> InputScale
       I: Debug + Send + Sync,
       DI: Debug,
       PI: Debug + InputTensorSize<NI> + BatchDataType,
-      OP: Optimizer<U,D>,
+      OP: Optimizer<U,D,D::Optimizer>,
       D: Device<U> + DeviceDiffLinear<'a,U,DI,C,NI,NO> + DeviceLinear<U,C,BC,PI,NI,NO> {
     fn input_scale(&self) -> f32 {
         self.parent.input_scale()
@@ -3381,7 +3381,7 @@ impl<'a,U,C,BC,P,OP,D,I,DI,PI,const NI:usize,const NO:usize> BridgeBase
           I: Debug + Send + Sync,
           DI: Debug,
           PI: Debug + InputTensorSize<NI> + BatchDataType,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceDiffLinear<'a,U,DI,C,NI,NO> + DeviceLinear<U,C,BC,PI,NI,NO>,
           <D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output: Debug + BatchDataType + OutputTensorSize<NO> + 'static,
           <<D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output as BatchDataType>::Type: Debug + BatchSize + 'static,
@@ -3402,7 +3402,7 @@ impl<'a,U,C,BC,P,OP,D,I,DI,PI,const NI:usize,const NO:usize> Bridge
           I: Debug + Send + Sync,
           DI: Debug,
           PI: Debug + InputTensorSize<NI> + BatchDataType,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceDiffLinear<'a,U,DI,C,NI,NO> + DeviceLinear<U,C,BC,PI,NI,NO>,
           <D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output: Debug + BatchDataType + OutputTensorSize<NO> + 'static,
           <<D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output as BatchDataType>::Type: Debug + BatchSize + 'static,
@@ -3424,7 +3424,7 @@ impl<'a,U,C,BC,P,OP,D,I,DI,PI,const NI:usize,const NO:usize> BridgeRepr
           I: Debug + Send + Sync,
           DI: Debug,
           PI: Debug + InputTensorSize<NI> + BatchDataType,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceDiffLinear<'a,U,DI,C,NI,NO> + DeviceLinear<U,C,BC,PI,NI,NO>,
           <D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output: Debug + BatchDataType + OutputTensorSize<NO> + 'static,
           <<D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output as BatchDataType>::Type: Debug + BatchSize + 'static,
@@ -3447,7 +3447,7 @@ pub trait DiffLinearLayerInstantiation<'a,U,C,BC,P,OP,D,I,DI,PI,const NI:usize,c
           DI: Debug,
           PI: Debug + InputTensorSize<NI> + BatchDataType,
           D: Device<U>,
-          OP: Optimizer<U,D> {
+          OP: Optimizer<U,D,D::Optimizer> {
     /// Create an instance of DiffLinearLayers
     /// # Arguments
     /// * `parent` - upper layer
@@ -3460,7 +3460,7 @@ pub trait DiffLinearLayerInstantiation<'a,U,C,BC,P,OP,D,I,DI,PI,const NI:usize,c
     ///
     /// This function may return the following errors
     /// * [`LayerInstantiationError`]
-    fn instantiation<UI: FnMut() -> U, BI: FnMut() -> U, B: OptimizerBuilder<U,D,Output=OP>>(parent:P,device:&D,ui: UI, bi: BI, b: &B)
+    fn instantiation<UI: FnMut() -> U, BI: FnMut() -> U, B: OptimizerBuilder<U,D,D::Optimizer,Output=OP>>(parent:P,device:&D,ui: UI, bi: BI, b: &B)
         -> Result<DiffLinearLayer<'a,U,C,BC,P,OP,D,I,DI,PI,NI,NO>,LayerInstantiationError>;
 }
 impl<'a,U,C,BC,P,D,OP,I,DI,PI,const NI:usize,const NO:usize> DiffLinearLayerInstantiation<'a,U,C,BC,P,OP,D,I,DI,PI,NI,NO>
@@ -3472,9 +3472,9 @@ impl<'a,U,C,BC,P,D,OP,I,DI,PI,const NI:usize,const NO:usize> DiffLinearLayerInst
           I: Debug + Send + Sync,
           DI: Debug,
           PI: Debug + InputTensorSize<NI> + BatchDataType,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceLinear<U,C,BC,PI,NI,NO> {
-    fn instantiation<UI: FnMut() -> U, BI: FnMut() -> U, B: OptimizerBuilder<U,D,Output=OP>>(parent: P, device:&D,ui: UI, bi: BI, b: &B)
+    fn instantiation<UI: FnMut() -> U, BI: FnMut() -> U, B: OptimizerBuilder<U,D,D::Optimizer,Output=OP>>(parent: P, device:&D,ui: UI, bi: BI, b: &B)
         -> Result<DiffLinearLayer<'a,U,C,BC,P,OP,D,I,DI,PI,NI,NO>,LayerInstantiationError> {
         Ok(DiffLinearLayer::<'a,_,_,_,_,_,_,_,_,PI,NI,NO>::new(parent,device,ui,bi,b)?)
     }
@@ -3517,8 +3517,8 @@ impl<const NI:usize,const NO:usize> DiffLinearLayerBuilder<NI,NO> {
               DI: Debug,
               PI: Debug + InputTensorSize<NI> + BatchDataType,
               D: Device<U>,
-              OP: Optimizer<U,D>,
-              B: OptimizerBuilder<U,D,Output=OP>,
+              OP: Optimizer<U,D,D::Optimizer>,
+              B: OptimizerBuilder<U,D,D::Optimizer,Output=OP>,
               DiffLinearLayer<'a,U,C,BC,P,OP,D,I,DI,PI,NI,NO>: DiffLinearLayerInstantiation<'a,U,C,BC,P,OP,D,I,DI,PI,NI,NO> {
 
         DiffLinearLayer::instantiation(parent,device,ui,bi,b)

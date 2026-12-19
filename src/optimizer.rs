@@ -23,20 +23,30 @@ use crate::device::{DeviceGpu, DeviceAllocator};
 use crate::ope::{One, Sqrt};
 use crate::persistence::{Linear, LinearPersistence, Persistence, Specialized, TextFilePersistence, TextPersistence, TextRecord};
 
+pub trait OptimizerKernel {}
+
+pub enum CpuOptimizer {}
+pub enum CudaOptimizer {}
+
+impl OptimizerKernel for CpuOptimizer {}
+impl OptimizerKernel for CudaOptimizer {}
+
 /// OptimizerBuilder Definition
-pub trait OptimizerBuilder<U,D>
+pub trait OptimizerBuilder<U,D,K>
     where U: Default + Clone + Copy + Debug + Send + Sync + 'static,
-          D: Device<U> {
-    type Output: Optimizer<U,D>;
+          D: Device<U>,
+          K: OptimizerKernel {
+    type Output: Optimizer<U,D,K>;
     /// Create and return an optimizer
     /// # Arguments
     /// * `size` - Total number of weights to be optimized
     fn build(&self,size:usize) -> Result<Self::Output,OptimizerBuildError>;
 }
 /// Optimizer Definition
-pub trait Optimizer<U,D>
+pub trait Optimizer<U,D,K>
     where U: Default + Clone + Copy + Debug + Send + Sync + 'static,
-          D: Device<U> {
+          D: Device<U>,
+          K: OptimizerKernel {
     type InternalType: ?Sized;
     type InternalUpdateType<'a>: ?Sized;
     /// Update Weights
@@ -108,10 +118,10 @@ impl<U,D,S> SGD<U,D,S> where U: Default + Clone + Copy + Debug + Send + Sync + '
         }
     }
 }
-impl<U,SD> Optimizer<U,DeviceCpu> for SGD<U,DeviceCpu,SD>
+impl<U,D,SD> Optimizer<U,D,CpuOptimizer> for SGD<U,D,SD>
     where U: Default + Clone + Copy + Debug +
              Add<Output=U> + Sub<Output=U> + Mul<Output=U> + Send + Sync + 'static,
-          DeviceCpu: Device<U>, SD: Scheduler<U> {
+          D: Device<U>, SD: Scheduler<U> {
     type InternalType = [U];
     type InternalUpdateType<'a> = ShieldSlice<'a,U>;
 
@@ -139,7 +149,7 @@ impl<U,SD> Optimizer<U,DeviceCpu> for SGD<U,DeviceCpu,SD>
     }
 }
 #[cfg(feature = "cuda")]
-impl<U,A,SD> Optimizer<U,DeviceGpu<A>> for SGD<U,DeviceGpu<A>,SD>
+impl<U,A,SD> Optimizer<U,DeviceGpu<A>,CudaOptimizer> for SGD<U,DeviceGpu<A>,SD>
     where U: Default + Clone + Copy + Debug + Send + Sync + 'static,
           A: CudaAllocator + 'static,
           DeviceGpu<A>: Device<U>,
@@ -264,12 +274,37 @@ impl<U,D,SD> SGDBuilder<U,D,SD>
         }
     }
 }
-impl<U,D,SD> OptimizerBuilder<U,D> for SGDBuilder<U,D,SD>
+impl<U,SD> OptimizerBuilder<U,DeviceCpu,CpuOptimizer> for SGDBuilder<U,DeviceCpu,SD>
     where U: Default + Clone + Copy + Debug + Send + Sync + FromPrimitive + 'static,
-          D: Device<U>,
+          DeviceCpu: Device<U>,
           SD: Scheduler<U> + Clone,
-          SGD<U,D,SD>: Optimizer<U,D> {
-    type Output = SGD<U,D,SD>;
+          SGD<U,DeviceCpu,SD>: Optimizer<U,DeviceCpu,CpuOptimizer> {
+    type Output = SGD<U,DeviceCpu,SD>;
+
+    fn build(&self,size:usize) -> Result<Self::Output,OptimizerBuildError> {
+        Ok(SGD::with_params(size,self.lr,self.weight_decay,self.scheduler.clone()))
+    }
+}
+#[cfg(feature = "cuda")]
+impl<U,SD,A> OptimizerBuilder<U,DeviceGpu<A>,CudaOptimizer> for SGDBuilder<U,DeviceGpu<A>,SD>
+    where U: Default + Clone + Copy + Debug + Send + Sync + FromPrimitive + 'static,
+          A: CudaAllocator + 'static,
+          DeviceGpu<A>: Device<U>,
+          SD: Scheduler<U> + Clone,
+          SGD<U,DeviceGpu<A>,SD>: Optimizer<U,DeviceGpu<A>,CudaOptimizer> {
+    type Output = SGD<U,DeviceGpu<A>,SD>;
+
+    fn build(&self,size:usize) -> Result<Self::Output,OptimizerBuildError> {
+        Ok(SGD::with_params(size,self.lr,self.weight_decay,self.scheduler.clone()))
+    }
+}
+impl<U,BE,SD> OptimizerBuilder<U,DeviceSimd<BE>,CpuOptimizer> for SGDBuilder<U,DeviceSimd<BE>,SD>
+    where U: Default + Clone + Copy + Debug + Send + Sync + FromPrimitive + 'static,
+          BE: Backend + Clone,
+          DeviceSimd<BE>: Device<U>,
+          SD: Scheduler<U> + Clone,
+          SGD<U,DeviceSimd<BE>,SD>: Optimizer<U,DeviceSimd<BE>,CpuOptimizer> {
+    type Output = SGD<U,DeviceSimd<BE>,SD>;
 
     fn build(&self,size:usize) -> Result<Self::Output,OptimizerBuildError> {
         Ok(SGD::with_params(size,self.lr,self.weight_decay,self.scheduler.clone()))
@@ -333,10 +368,56 @@ impl<U,SD> MomentumSGD<U,DeviceCpu,SD>
         }
     }
 }
-impl<U,SD> Optimizer<U,DeviceCpu> for MomentumSGD<U,DeviceCpu,SD>
+impl<U,BE> MomentumSGD<U,DeviceSimd<BE>,IdentityLR>
+    where U: Default + Clone + Copy + Debug + FromPrimitive + Send + Sync + 'static,
+          BE: Backend + Clone {
+    /// Create an instance of MomentumSGD
+    /// # Arguments
+    /// * `device` - device
+    /// * `size` - input size
+    /// * `lr` - Learning rate
+    pub fn new(_:&DeviceSimd<BE>, size: usize, lr: U) -> MomentumSGD<U, DeviceSimd<BE>, IdentityLR> {
+        MomentumSGD {
+            d: PhantomData::<DeviceSimd<BE>>,
+            size: size,
+            lr: lr,
+            mu: U::from_f64(0.9).expect("Error in type conversion from f64."),
+            weight_decay: U::default(),
+            vt: vec![U::default();size].into_boxed_slice(),
+            scheduler: IdentityLR
+        }
+    }
+}
+impl<U,BE,SD> MomentumSGD<U,DeviceSimd<BE>,SD>
+    where U: Default + Clone + Copy + Debug + FromPrimitive +
+             Send + Sync + 'static, SD: Scheduler<U> + Clone,
+          BE: Backend + Clone {
+    /// Create an instance of MomentumSGD with additional parameters other than the default values
+    /// # Arguments
+    /// * `size` - input size
+    /// * `lr` - Learning rate
+    /// * `mu` - mu
+    /// * `weight_decay` - Weight decay
+    ///
+    /// note: See the mu and weight_decay sections of the MomentumSGD algorithm formula.
+    pub fn with_params(_:&DeviceSimd<BE>,size:usize,lr:U,mu:U,weight_decay:U, scheduler: SD) -> MomentumSGD<U,DeviceSimd<BE>,SD> {
+        MomentumSGD {
+            d:PhantomData::<DeviceSimd<BE>>,
+            size:size,
+            lr:lr,
+            mu:mu,
+            weight_decay:weight_decay,
+            vt:vec![U::default();size].into_boxed_slice(),
+            scheduler
+        }
+    }
+}
+impl<U,D,SD> Optimizer<U,D,CpuOptimizer> for MomentumSGD<U,D,SD>
     where U: Default + Clone + Copy + Debug +
              Add<Output=U> + Sub<Output=U> + Mul<Output=U> + FromPrimitive +
-             Send + Sync + 'static, SD: Scheduler<U> {
+             Send + Sync + 'static, SD: Scheduler<U>,
+          D: Device<U>,
+          Self: OptimizerState<U,D,Type=Box<[U]>> {
     type InternalType = [U];
     type InternalUpdateType<'a> = ShieldSlice<'a,U>;
 
@@ -425,7 +506,7 @@ impl<U,A,SD> MomentumSGD<U,DeviceGpu<A>,SD>
     }
 }
 #[cfg(feature = "cuda")]
-impl<U,A,SD> Optimizer<U,DeviceGpu<A>> for MomentumSGD<U,DeviceGpu<A>,SD>
+impl<U,A,SD> Optimizer<U,DeviceGpu<A>,CudaOptimizer> for MomentumSGD<U,DeviceGpu<A>,SD>
     where U: Default + Clone + Copy + Debug + FromPrimitive +
              Send + Sync + 'static,
           A: CudaAllocator + 'static,
@@ -467,6 +548,14 @@ impl<U,SD> OptimizerState<U,DeviceCpu> for MomentumSGD<U,DeviceCpu,SD>
           DeviceCpu: Device<U> {
     type Type = Box<[U]>;
 }
+impl<U,BE,SD> OptimizerState<U,DeviceSimd<BE>> for MomentumSGD<U,DeviceSimd<BE>,SD>
+    where U: Default + Clone + Copy + Debug + FromPrimitive +
+             Send + Sync + 'static,
+          SD: Scheduler<U>,
+          BE: Backend + Clone,
+          DeviceSimd<BE>: Device<U> {
+    type Type = Box<[U]>;
+}
 #[cfg(feature = "cuda")]
 impl<U,A,SD> OptimizerState<U,DeviceGpu<A>> for MomentumSGD<U,DeviceGpu<A>,SD>
     where U: Default + Clone + Copy + Debug + FromPrimitive +
@@ -505,6 +594,49 @@ impl<T,U,SD> Persistence<T,Linear> for MomentumSGD<U,DeviceCpu,SD>
           U: Default + Clone + Copy + Debug + FromPrimitive +
              Send + Sync + 'static,
           SD: Scheduler<U> {
+    fn save(&mut self, persistence: &mut T) -> Result<(), PersistenceError> {
+        for &vt in self.vt.iter() {
+            persistence.write(vt)?;
+        }
+        Ok(())
+    }
+
+    fn load(&mut self, persistence: &mut T) -> Result<(), ModelLoadError> {
+        for vt in self.vt.iter_mut() {
+            *vt = persistence.read()?;
+        }
+        Ok(())
+    }
+}
+impl<U,BE,SD> Persistence<TextFilePersistence,Specialized> for MomentumSGD<U,DeviceSimd<BE>,SD>
+    where U: Default + Clone + Copy + Debug + FromPrimitive +
+             Send + Sync + 'static + FromStr,
+          SD: Scheduler<U>,
+          BE: Backend + Clone,
+          TextRecord: From<U>,
+          ModelLoadError: From<<U as FromStr>::Err> {
+    fn save(&mut self, persistence: &mut TextFilePersistence) -> Result<(), PersistenceError> {
+        persistence.write_units_start();
+
+        for &vt in self.vt.iter() {
+            persistence.write(vt);
+        }
+        Ok(())
+    }
+
+    fn load(&mut self, persistence: &mut TextFilePersistence) -> Result<(), ModelLoadError> {
+        for vt in self.vt.iter_mut() {
+            *vt = persistence.read()?;
+        }
+        Ok(())
+    }
+}
+impl<T,U,BE,SD> Persistence<T,Linear> for MomentumSGD<U,DeviceSimd<BE>,SD>
+    where T: LinearPersistence<U>,
+          U: Default + Clone + Copy + Debug + FromPrimitive +
+             Send + Sync + 'static,
+          SD: Scheduler<U>,
+          BE: Backend + Clone {
     fn save(&mut self, persistence: &mut T) -> Result<(), PersistenceError> {
         for &vt in self.vt.iter() {
             persistence.write(vt)?;
@@ -656,10 +788,10 @@ impl<U,D,SD> MomentumSGDBuilder<U,D,SD> where U: Default + Clone + Copy + Debug 
         }
     }
 }
-impl<U,SD> OptimizerBuilder<U,DeviceCpu> for MomentumSGDBuilder<U,DeviceCpu,SD>
+impl<U,SD> OptimizerBuilder<U,DeviceCpu,CpuOptimizer> for MomentumSGDBuilder<U,DeviceCpu,SD>
     where U: Default + Clone + Copy + Debug + FromPrimitive +
              Send + Sync + 'static, SD: Scheduler<U> + Clone,
-          MomentumSGD<U,DeviceCpu,SD>: Optimizer<U,DeviceCpu> {
+          MomentumSGD<U,DeviceCpu,SD>: Optimizer<U,DeviceCpu,CpuOptimizer> {
     type Output = MomentumSGD<U,DeviceCpu,SD>;
 
     fn build(&self,size:usize) -> Result<Self::Output,OptimizerBuildError> {
@@ -667,7 +799,7 @@ impl<U,SD> OptimizerBuilder<U,DeviceCpu> for MomentumSGDBuilder<U,DeviceCpu,SD>
     }
 }
 #[cfg(feature = "cuda")]
-impl<U,A,SD> OptimizerBuilder<U,DeviceGpu<A>> for MomentumSGDBuilder<U,DeviceGpu<A>,SD>
+impl<U,A,SD> OptimizerBuilder<U,DeviceGpu<A>,CudaOptimizer> for MomentumSGDBuilder<U,DeviceGpu<A>,SD>
     where U: Default + Clone + Copy + Debug + FromPrimitive +
              Send + Sync + 'static,
           SD: Scheduler<U> + Clone,
@@ -675,11 +807,23 @@ impl<U,A,SD> OptimizerBuilder<U,DeviceGpu<A>> for MomentumSGDBuilder<U,DeviceGpu
           TextRecord: From<U>,
           CudaPtr<U,A>: WriteMemory<U>,
           DeviceGpu<A>: Device<U>,
-          MomentumSGD<U,DeviceGpu<A>,SD>: Optimizer<U,DeviceGpu<A>> {
+          MomentumSGD<U,DeviceGpu<A>,SD>: Optimizer<U,DeviceGpu<A>,CudaOptimizer> {
     type Output = MomentumSGD<U,DeviceGpu<A>,SD>;
 
     fn build(&self,size:usize) -> Result<Self::Output,OptimizerBuildError> {
         MomentumSGD::<U,DeviceGpu<A>,SD>::with_params(&self.device,size,self.lr,self.mu,self.weight_decay,self.scheduler.clone())
+    }
+}
+impl<U,BE,SD> OptimizerBuilder<U,DeviceSimd<BE>,CpuOptimizer> for MomentumSGDBuilder<U,DeviceSimd<BE>,SD>
+    where U: Default + Clone + Copy + Debug + FromPrimitive +
+             Send + Sync + 'static, SD: Scheduler<U> + Clone,
+          BE: Backend + Clone,
+          DeviceSimd<BE>: Device<U>,
+          MomentumSGD<U,DeviceSimd<BE>,SD>: Optimizer<U,DeviceSimd<BE>,CpuOptimizer> {
+    type Output = MomentumSGD<U,DeviceSimd<BE>,SD>;
+
+    fn build(&self,size:usize) -> Result<Self::Output,OptimizerBuildError> {
+        Ok(MomentumSGD::<U,DeviceSimd<BE>,SD>::with_params(&self.device,size,self.lr,self.mu,self.weight_decay,self.scheduler.clone()))
     }
 }
 /// Adagrad Implementation
@@ -731,10 +875,50 @@ impl<U,SD> Adagrad<U,DeviceCpu,SD>
         }
     }
 }
-impl<U,SD> Optimizer<U,DeviceCpu> for Adagrad<U,DeviceCpu,SD>
+impl<U,BE> Adagrad<U,DeviceSimd<BE>,IdentityLR>
+    where U: Default + Clone + Copy + Debug + FromPrimitive +
+             Send + Sync + 'static,
+          BE: Backend + Clone {
+    /// Create an instance of Adagrad
+    /// # Arguments
+    /// * `device` - device
+    /// * `size` - input size
+    pub fn new(device:&DeviceSimd<BE>,size:usize) -> Adagrad<U,DeviceSimd<BE>,IdentityLR> {
+        Adagrad::<U,DeviceSimd<BE>,IdentityLR>::with_params(
+            device,size,
+            U::from_f64(0.01).expect("Error in type conversion from f64."),
+            U::default(),
+            IdentityLR
+        )
+    }
+}
+impl<U,BE,SD> Adagrad<U,DeviceSimd<BE>,SD>
+    where U: Default + Clone + Copy + Debug + FromPrimitive +
+             Send + Sync + 'static,
+          SD: Scheduler<U> + Clone,
+          BE: Backend + Clone {
+    /// Create an instance of Adagrad with additional parameters other than the default values
+    /// # Arguments
+    /// * `size` - input size
+    /// * `lr` - Learning rate
+    pub fn with_params(_:&DeviceSimd<BE>,size:usize,lr:U,weight_decay:U, scheduler: SD) -> Adagrad<U,DeviceSimd<BE>,SD> {
+        Adagrad {
+            d:PhantomData::<DeviceSimd<BE>>,
+            size:size,
+            lr:lr,
+            gt:vec![U::default();size].into_boxed_slice(),
+            weight_decay: weight_decay,
+            eps:U::from_f64(1e-10f64).expect("Error in type conversion from f64."),
+            scheduler
+        }
+    }
+}
+impl<U,D,SD> Optimizer<U,D,CpuOptimizer> for Adagrad<U,D,SD>
     where U: Default + Clone + Copy + Debug + FromPrimitive +
              Add<Output=U> + Sub<Output=U> + Mul<Output=U> + Div<Output=U> + AddAssign + Sqrt +
-             Send + Sync + 'static, SD: Scheduler<U> {
+             Send + Sync + 'static, SD: Scheduler<U>,
+          D: Device<U>,
+          Self: OptimizerState<U,D,Type=Box<[U]>> {
     type InternalType = [U];
     type InternalUpdateType<'a> = ShieldSlice<'a,U>;
 
@@ -812,7 +996,7 @@ impl<U,A,SD> Adagrad<U,DeviceGpu<A>,SD>
     }
 }
 #[cfg(feature = "cuda")]
-impl<U,A,SD> Optimizer<U,DeviceGpu<A>> for Adagrad<U,DeviceGpu<A>,SD>
+impl<U,A,SD> Optimizer<U,DeviceGpu<A>,CudaOptimizer> for Adagrad<U,DeviceGpu<A>,SD>
     where U: Default + Clone + Copy + Debug + FromPrimitive +
              Send + Sync + 'static,
           A: CudaAllocator + 'static,
@@ -854,6 +1038,14 @@ impl<U,SD> OptimizerState<U,DeviceCpu> for Adagrad<U,DeviceCpu,SD>
           DeviceCpu: Device<U> {
     type Type = Box<[U]>;
 }
+impl<U,BE,SD> OptimizerState<U,DeviceSimd<BE>> for Adagrad<U,DeviceSimd<BE>,SD>
+    where U: Default + Clone + Copy + Debug + FromPrimitive +
+             Send + Sync + 'static,
+          SD: Scheduler<U>,
+          BE: Backend + Clone,
+          DeviceSimd<BE>: Device<U> {
+    type Type = Box<[U]>;
+}
 #[cfg(feature = "cuda")]
 impl<U,A,SD> OptimizerState<U,DeviceGpu<A>> for Adagrad<U,DeviceGpu<A>,SD>
     where U: Default + Clone + Copy + Debug + FromPrimitive +
@@ -892,6 +1084,49 @@ impl<T,U,SD> Persistence<T,Linear> for Adagrad<U,DeviceCpu,SD>
           U: Default + Clone + Copy + Debug + FromPrimitive +
              Send + Sync + 'static,
           SD: Scheduler<U> {
+    fn save(&mut self, persistence: &mut T) -> Result<(), PersistenceError> {
+        for &gt in self.gt.iter() {
+            persistence.write(gt)?;
+        }
+        Ok(())
+    }
+
+    fn load(&mut self, persistence: &mut T) -> Result<(), ModelLoadError> {
+        for gt in self.gt.iter_mut() {
+            *gt = persistence.read()?;
+        }
+        Ok(())
+    }
+}
+impl<U,BE,SD> Persistence<TextFilePersistence,Specialized> for Adagrad<U,DeviceSimd<BE>,SD>
+    where U: Default + Clone + Copy + Debug + FromPrimitive +
+             Send + Sync + 'static + FromStr,
+          SD: Scheduler<U>,
+          BE: Backend + Clone,
+          TextRecord: From<U>,
+          ModelLoadError: From<<U as FromStr>::Err> {
+    fn save(&mut self, persistence: &mut TextFilePersistence) -> Result<(), PersistenceError> {
+        persistence.write_units_start();
+
+        for &gt in self.gt.iter() {
+            persistence.write(gt);
+        }
+        Ok(())
+    }
+
+    fn load(&mut self, persistence: &mut TextFilePersistence) -> Result<(), ModelLoadError> {
+        for gt in self.gt.iter_mut() {
+            *gt = persistence.read()?;
+        }
+        Ok(())
+    }
+}
+impl<T,U,BE,SD> Persistence<T,Linear> for Adagrad<U,DeviceSimd<BE>,SD>
+    where T: LinearPersistence<U>,
+          U: Default + Clone + Copy + Debug + FromPrimitive +
+             Send + Sync + 'static,
+          SD: Scheduler<U>,
+          BE: Backend + Clone {
     fn save(&mut self, persistence: &mut T) -> Result<(), PersistenceError> {
         for &gt in self.gt.iter() {
             persistence.write(gt)?;
@@ -1034,10 +1269,10 @@ impl<U,D,SD> AdagradBuilder<U,D,SD>
         }
     }
 }
-impl<U,SD> OptimizerBuilder<U,DeviceCpu> for AdagradBuilder<U,DeviceCpu,SD>
+impl<U,SD> OptimizerBuilder<U,DeviceCpu,CpuOptimizer> for AdagradBuilder<U,DeviceCpu,SD>
     where U: Default + Clone + Copy + Debug + FromPrimitive +
              Send + Sync + 'static, SD: Scheduler<U> + Clone,
-          Adagrad<U,DeviceCpu,SD>: Optimizer<U,DeviceCpu> {
+          Adagrad<U,DeviceCpu,SD>: Optimizer<U,DeviceCpu,CpuOptimizer> {
     type Output = Adagrad<U,DeviceCpu,SD>;
 
     fn build(&self,size:usize) -> Result<Self::Output,OptimizerBuildError> {
@@ -1045,7 +1280,7 @@ impl<U,SD> OptimizerBuilder<U,DeviceCpu> for AdagradBuilder<U,DeviceCpu,SD>
     }
 }
 #[cfg(feature = "cuda")]
-impl<U,A,SD> OptimizerBuilder<U,DeviceGpu<A>> for AdagradBuilder<U,DeviceGpu<A>,SD>
+impl<U,A,SD> OptimizerBuilder<U,DeviceGpu<A>,CudaOptimizer> for AdagradBuilder<U,DeviceGpu<A>,SD>
     where U: Default + Clone + Copy + Debug + FromPrimitive +
              Send + Sync + 'static,
           SD: Scheduler<U> + Clone,
@@ -1053,11 +1288,23 @@ impl<U,A,SD> OptimizerBuilder<U,DeviceGpu<A>> for AdagradBuilder<U,DeviceGpu<A>,
           TextRecord: From<U>,
           CudaPtr<U,A>: WriteMemory<U>,
           DeviceGpu<A>: Device<U>,
-          Adagrad<U,DeviceGpu<A>,SD>: Optimizer<U,DeviceGpu<A>> {
+          Adagrad<U,DeviceGpu<A>,SD>: Optimizer<U,DeviceGpu<A>,CudaOptimizer> {
     type Output = Adagrad<U,DeviceGpu<A>,SD>;
 
     fn build(&self,size:usize) -> Result<Self::Output,OptimizerBuildError> {
         Adagrad::<_,DeviceGpu<A>,SD>::with_params(&self.device,size,self.lr,self.weight_decay,self.scheduler.clone())
+    }
+}
+impl<U,BE,SD> OptimizerBuilder<U,DeviceSimd<BE>,CpuOptimizer> for AdagradBuilder<U,DeviceSimd<BE>,SD>
+    where U: Default + Clone + Copy + Debug + FromPrimitive +
+             Send + Sync + 'static, SD: Scheduler<U> + Clone,
+          BE: Backend + Clone,
+          DeviceSimd<BE>: Device<U>,
+          Adagrad<U,DeviceSimd<BE>,SD>: Optimizer<U,DeviceSimd<BE>,CpuOptimizer> {
+    type Output = Adagrad<U,DeviceSimd<BE>,SD>;
+
+    fn build(&self,size:usize) -> Result<Self::Output,OptimizerBuildError> {
+        Ok(Adagrad::<_,DeviceSimd<BE>,SD>::with_params(&self.device,size,self.lr,self.weight_decay,self.scheduler.clone()))
     }
 }
 /// RMSprop Implementation
@@ -1127,12 +1374,66 @@ impl<U,SD> RMSprop<U,DeviceCpu,SD>
         }
     }
 }
-impl<U,SD> Optimizer<U,DeviceCpu> for RMSprop<U,DeviceCpu,SD>
+impl<U,BE> RMSprop<U,DeviceSimd<BE>,IdentityLR>
+    where U: Default + Clone + Copy + Debug + FromPrimitive +
+             Send + Sync + 'static,
+          BE: Backend + Clone {
+    /// Create an instance of RMSprop
+    /// # Arguments
+    /// * `device` - device
+    /// * `size` - input size
+    pub fn new(device:&DeviceSimd<BE>,size:usize) -> RMSprop<U,DeviceSimd<BE>,IdentityLR> {
+        Self::with_lr(device,size,U::from_f64(0.0001f64).expect("Error in type conversion from f64."))
+    }
+
+    /// Create an instance of RMSprop with Learning rate
+    /// # Arguments
+    /// * `device` - device
+    /// * `size` - input size
+    /// * `lr` - Learning rate
+    pub fn with_lr(device:&DeviceSimd<BE>,size:usize,lr:U) -> RMSprop<U,DeviceSimd<BE>,IdentityLR> {
+        RMSprop::<U,DeviceSimd<BE>,IdentityLR>::with_params(
+            device,size,lr,
+            U::default(),
+            U::from_f64(0.9f64).expect("Error in type conversion from f64."),
+            U::default(),
+            IdentityLR,
+        )
+    }
+}
+impl<U,BE,SD> RMSprop<U,DeviceSimd<BE>,SD>
+    where U: Default + Clone + Copy + Debug + FromPrimitive +
+             Send + Sync + 'static, SD: Scheduler<U> + Clone,
+          BE: Backend + Clone {
+    /// Create an instance of RMSprop with additional parameters other than the default values
+    /// # Arguments
+    /// * `size` - input size
+    /// * `lr` - Learning rate
+    /// * `alpha` - alpha
+    /// * `mu` - momentum
+    pub fn with_params(_:&DeviceSimd<BE>,size:usize,lr:U,weight_decay:U,alpha:U,mu:U, scheduler: SD) -> RMSprop<U,DeviceSimd<BE>,SD> {
+        RMSprop {
+            d:PhantomData::<DeviceSimd<BE>>,
+            size:size,
+            lr:lr,
+            weight_decay:weight_decay,
+            alpha:alpha,
+            mu:mu,
+            gt:vec![U::default();size].into_boxed_slice(),
+            bt:vec![U::default();size].into_boxed_slice(),
+            eps:U::from_f64(1e-8f64).expect("Error in type conversion from f64."),
+            scheduler
+        }
+    }
+}
+impl<U,D,SD> Optimizer<U,D,CpuOptimizer> for RMSprop<U,D,SD>
     where U: Default + Clone + Copy + Debug + FromPrimitive +
              Add<Output=U> + Sub<Output=U> + Mul<Output=U> + Div<Output=U> +
              One + Sqrt +
              Send + Sync + 'static,
-          SD: Scheduler<U> {
+          SD: Scheduler<U>,
+          D: Device<U>,
+          Self: OptimizerState<U,D,Type=Box<[U]>> {
     type InternalType = [U];
     type InternalUpdateType<'a> = ShieldSlice<'a,U>;
 
@@ -1232,7 +1533,7 @@ impl<U,A,SD> RMSprop<U,DeviceGpu<A>,SD>
     }
 }
 #[cfg(feature = "cuda")]
-impl<U,A,SD> Optimizer<U,DeviceGpu<A>> for RMSprop<U,DeviceGpu<A>,SD>
+impl<U,A,SD> Optimizer<U,DeviceGpu<A>,CudaOptimizer> for RMSprop<U,DeviceGpu<A>,SD>
     where U: Default + Clone + Copy + Debug + FromPrimitive +
              Send + Sync + 'static,
           SD: Scheduler<U>,
@@ -1271,6 +1572,14 @@ impl<U,SD> OptimizerState<U,DeviceCpu> for RMSprop<U,DeviceCpu,SD>
              Send + Sync + 'static,
           SD: Scheduler<U>,
           DeviceCpu: Device<U> {
+    type Type = Box<[U]>;
+}
+impl<U,BE,SD> OptimizerState<U,DeviceSimd<BE>> for RMSprop<U,DeviceSimd<BE>,SD>
+    where U: Default + Clone + Copy + Debug + FromPrimitive +
+             Send + Sync + 'static,
+          SD: Scheduler<U>,
+          BE: Backend + Clone,
+          DeviceSimd<BE>: Device<U> {
     type Type = Box<[U]>;
 }
 #[cfg(feature = "cuda")]
@@ -1320,6 +1629,67 @@ impl<T,U,SD> Persistence<T,Linear> for RMSprop<U,DeviceCpu,SD>
           U: Default + Clone + Copy + Debug + FromPrimitive +
              Send + Sync + 'static,
           SD: Scheduler<U> {
+    fn save(&mut self, persistence: &mut T) -> Result<(), PersistenceError> {
+        for &gt in self.gt.iter() {
+            persistence.write(gt)?;
+        }
+
+        for &bt in self.bt.iter() {
+            persistence.write(bt)?;
+        }
+        Ok(())
+    }
+
+    fn load(&mut self, persistence: &mut T) -> Result<(), ModelLoadError> {
+        for gt in self.gt.iter_mut() {
+            *gt = persistence.read()?;
+        }
+
+        for bt in self.bt.iter_mut() {
+            *bt = persistence.read()?;
+        }
+        Ok(())
+    }
+}
+impl<U,BE,SD> Persistence<TextFilePersistence,Specialized> for RMSprop<U,DeviceSimd<BE>,SD>
+    where U: Default + Clone + Copy + Debug + FromPrimitive +
+             Send + Sync + 'static + FromStr,
+          SD: Scheduler<U>,
+          BE: Backend + Clone,
+          TextRecord: From<U>,
+          ModelLoadError: From<<U as FromStr>::Err> {
+    fn save(&mut self, persistence: &mut TextFilePersistence) -> Result<(), PersistenceError> {
+        persistence.write_units_start();
+
+        for &gt in self.gt.iter() {
+            persistence.write(gt);
+        }
+
+        persistence.write_units_start();
+
+        for &bt in self.bt.iter() {
+            persistence.write(bt);
+        }
+        Ok(())
+    }
+
+    fn load(&mut self, persistence: &mut TextFilePersistence) -> Result<(), ModelLoadError> {
+        for gt in self.gt.iter_mut() {
+            *gt = persistence.read()?;
+        }
+
+        for bt in self.bt.iter_mut() {
+            *bt = persistence.read()?;
+        }
+        Ok(())
+    }
+}
+impl<T,U,BE,SD> Persistence<T,Linear> for RMSprop<U,DeviceSimd<BE>,SD>
+    where T: LinearPersistence<U>,
+          U: Default + Clone + Copy + Debug + FromPrimitive +
+             Send + Sync + 'static,
+          SD: Scheduler<U>,
+          BE: Backend + Clone {
     fn save(&mut self, persistence: &mut T) -> Result<(), PersistenceError> {
         for &gt in self.gt.iter() {
             persistence.write(gt)?;
@@ -1535,11 +1905,11 @@ impl<U,D,SD> RMSpropBuilder<U,D,SD>
         }
     }
 }
-impl<U,SD> OptimizerBuilder<U,DeviceCpu> for RMSpropBuilder<U,DeviceCpu,SD>
+impl<U,SD> OptimizerBuilder<U,DeviceCpu,CpuOptimizer> for RMSpropBuilder<U,DeviceCpu,SD>
     where U: Default + Clone + Copy + Debug + FromPrimitive +
              Send + Sync + 'static,
           SD: Scheduler<U> + Clone,
-          RMSprop<U,DeviceCpu,SD>: Optimizer<U,DeviceCpu> {
+          RMSprop<U,DeviceCpu,SD>: Optimizer<U,DeviceCpu,CpuOptimizer> {
     type Output = RMSprop<U,DeviceCpu,SD>;
 
     fn build(&self,size:usize) -> Result<Self::Output,OptimizerBuildError> {
@@ -1547,18 +1917,30 @@ impl<U,SD> OptimizerBuilder<U,DeviceCpu> for RMSpropBuilder<U,DeviceCpu,SD>
     }
 }
 #[cfg(feature = "cuda")]
-impl<U,A,SD> OptimizerBuilder<U,DeviceGpu<A>> for RMSpropBuilder<U,DeviceGpu<A>,SD>
+impl<U,A,SD> OptimizerBuilder<U,DeviceGpu<A>,CudaOptimizer> for RMSpropBuilder<U,DeviceGpu<A>,SD>
     where U: Default + Clone + Copy + Debug + FromPrimitive +
              Send + Sync + 'static,
           SD: Scheduler<U> + Clone,
           A: CudaAllocator + 'static,
           CudaPtr<U,A>: WriteMemory<U>,
           DeviceGpu<A>: Device<U>,
-          RMSprop<U,DeviceGpu<A>,SD>: Optimizer<U,DeviceGpu<A>> {
+          RMSprop<U,DeviceGpu<A>,SD>: Optimizer<U,DeviceGpu<A>,CudaOptimizer> {
     type Output = RMSprop<U,DeviceGpu<A>,SD>;
 
     fn build(&self,size:usize) -> Result<Self::Output,OptimizerBuildError> {
         RMSprop::<_,DeviceGpu<A>,SD>::with_params(&self.device,size,self.lr,self.weight_decay,self.alpha,self.mu,self.scheduler.clone())
+    }
+}
+impl<U,BE,SD> OptimizerBuilder<U,DeviceSimd<BE>,CpuOptimizer> for RMSpropBuilder<U,DeviceSimd<BE>,SD>
+    where U: Default + Clone + Copy + Debug + FromPrimitive +
+             Send + Sync + 'static, SD: Scheduler<U> + Clone,
+          BE: Backend + Clone,
+          DeviceSimd<BE>: Device<U>,
+          RMSprop<U,DeviceSimd<BE>,SD>: Optimizer<U,DeviceSimd<BE>,CpuOptimizer> {
+    type Output = RMSprop<U,DeviceSimd<BE>,SD>;
+
+    fn build(&self,size:usize) -> Result<Self::Output,OptimizerBuildError> {
+        Ok(RMSprop::<_,DeviceSimd<BE>,SD>::with_params(&self.device,size,self.lr,self.weight_decay,self.alpha,self.mu,self.scheduler.clone()))
     }
 }
 /// Adam Implementation
@@ -1632,12 +2014,68 @@ impl<U,SD> Adam<U,DeviceCpu,SD>
         }
     }
 }
-impl<U,SD> Optimizer<U,DeviceCpu> for Adam<U,DeviceCpu,SD>
+impl<U,BE> Adam<U,DeviceSimd<BE>,IdentityLR>
+    where U: Default + Clone + Copy + Debug + FromPrimitive +
+             Send + Sync + 'static,
+          BE: Backend + Clone {
+    /// Create an instance of Adam
+    /// # Arguments
+    /// * `device` - device
+    /// * `size` - input size
+    pub fn new(device:&DeviceSimd<BE>,size:usize) -> Adam<U,DeviceSimd<BE>,IdentityLR> {
+        Self::with_lr(device,size,U::from_f64(0.001f64).expect("Error in type conversion from f64."))
+    }
+
+    /// Create an instance of Adam with Learning rate
+    /// # Arguments
+    /// * `device` - device
+    /// * `size` - input size
+    /// * `lr` - Learning rate
+    pub fn with_lr(device:&DeviceSimd<BE>,size:usize,lr:U) -> Adam<U,DeviceSimd<BE>,IdentityLR> {
+        Adam::<U,DeviceSimd<BE>,IdentityLR>::with_params(device,size,
+                                                      lr,
+                                                      U::default(),
+                                                      U::from_f64(0.9f64).expect("Error in type conversion from f64."),
+                                                      U::from_f64(0.999f64).expect("Error in type conversion from f64."),
+                                                      IdentityLR)
+    }
+}
+impl<U,BE,SD> Adam<U,DeviceSimd<BE>,SD>
+    where U: Default + Clone + Copy + Debug + FromPrimitive +
+             Send + Sync + 'static,
+          SD: Scheduler<U> + Clone,
+          BE: Backend + Clone {
+    /// Create an instance of Adam with additional parameters other than the default values
+    /// # Arguments
+    /// * `size` - input size
+    /// * `lr` - Learning rate
+    /// * `b1` - beta1
+    /// * `b2` - beta2
+    pub fn with_params(_:&DeviceSimd<BE>,size:usize,lr:U,weight_decay:U,b1:U,b2:U, scheduler: SD) -> Adam<U,DeviceSimd<BE>,SD> {
+        Adam {
+            d:PhantomData::<DeviceSimd<BE>>,
+            size:size,
+            lr:lr,
+            weight_decay:weight_decay,
+            mt:vec![U::default();size].into_boxed_slice(),
+            vt:vec![U::default();size].into_boxed_slice(),
+            b1:b1,
+            b2:b2,
+            b1t:b1,
+            b2t:b2,
+            eps:U::from_f64(1e-8f64).expect("Error in type conversion from f64."),
+            scheduler
+        }
+    }
+}
+impl<U,D,SD> Optimizer<U,D,CpuOptimizer> for Adam<U,D,SD>
     where U: Default + Clone + Copy + Debug + FromPrimitive +
              Add<Output=U> + Sub<Output=U> + Mul<Output=U> + Div<Output=U> +
              One + Sqrt +
              Send + Sync + 'static,
-          SD: Scheduler<U> {
+          SD: Scheduler<U>,
+          D: Device<U>,
+          Self: OptimizerState<U,D,Type=Box<[U]>> {
     type InternalType = [U];
     type InternalUpdateType<'a> = ShieldSlice<'a,U>;
 
@@ -1739,7 +2177,7 @@ impl<U,A,SD> Adam<U,DeviceGpu<A>,SD>
     }
 }
 #[cfg(feature = "cuda")]
-impl<U,A,SD> Optimizer<U,DeviceGpu<A>> for Adam<U,DeviceGpu<A>,SD>
+impl<U,A,SD> Optimizer<U,DeviceGpu<A>,CudaOptimizer> for Adam<U,DeviceGpu<A>,SD>
     where U: Default + Clone + Copy + Debug + FromPrimitive +
              Add<Output=U> + Sub<Output=U> + Mul<Output=U> + Div<Output=U> +
              Send + Sync + 'static,
@@ -1784,6 +2222,14 @@ impl<U,SD> OptimizerState<U,DeviceCpu> for Adam<U,DeviceCpu,SD>
              Send + Sync + 'static,
           SD: Scheduler<U>,
           DeviceCpu: Device<U> {
+    type Type = Box<[U]>;
+}
+impl<U,BE,SD> OptimizerState<U,DeviceSimd<BE>> for Adam<U,DeviceSimd<BE>,SD>
+    where U: Default + Clone + Copy + Debug + FromPrimitive +
+             Send + Sync + 'static,
+          SD: Scheduler<U>,
+          BE: Backend + Clone,
+          DeviceSimd<BE>: Device<U> {
     type Type = Box<[U]>;
 }
 #[cfg(feature = "cuda")]
@@ -1846,6 +2292,88 @@ impl<T,U,SD> Persistence<T,Linear> for Adam<U,DeviceCpu,SD>
           U: Default + Clone + Copy + Debug + FromPrimitive +
              Send + Sync + 'static,
           SD: Scheduler<U> {
+    fn save(&mut self, persistence: &mut T) -> Result<(), PersistenceError> {
+        for &mt in self.mt.iter() {
+            persistence.write(mt)?;
+        }
+
+        for &vt in self.vt.iter() {
+            persistence.write(vt)?;
+        }
+
+        persistence.write(self.b1t)?;
+        persistence.write(self.b2t)?;
+
+        Ok(())
+    }
+
+    fn load(&mut self, persistence: &mut T) -> Result<(), ModelLoadError> {
+        for mt in self.mt.iter_mut() {
+            *mt = persistence.read()?;
+        }
+
+        for vt in self.vt.iter_mut() {
+            *vt = persistence.read()?;
+        }
+
+        self.b1t = persistence.read()?;
+        self.b2t = persistence.read()?;
+
+        Ok(())
+    }
+}
+impl<U,BE,SD> Persistence<TextFilePersistence,Specialized> for Adam<U,DeviceSimd<BE>,SD>
+    where U: Default + Clone + Copy + Debug + FromPrimitive +
+             Send + Sync + 'static + FromStr,
+          SD: Scheduler<U>,
+          BE: Backend + Clone,
+          TextRecord: From<U>,
+          ModelLoadError: From<<U as FromStr>::Err> {
+    fn save(&mut self, persistence: &mut TextFilePersistence) -> Result<(), PersistenceError> {
+        persistence.write_units_start();
+
+        for &mt in self.mt.iter() {
+            persistence.write(mt);
+        }
+
+        persistence.write_units_start();
+
+        for &vt in self.vt.iter() {
+            persistence.write(vt);
+        }
+
+        persistence.write_units_start();
+
+        persistence.write(self.b1t);
+
+        persistence.write_units_start();
+
+        persistence.write(self.b2t);
+
+        Ok(())
+    }
+
+    fn load(&mut self, persistence: &mut TextFilePersistence) -> Result<(), ModelLoadError> {
+        for mt in self.mt.iter_mut() {
+            *mt = persistence.read()?;
+        }
+
+        for vt in self.vt.iter_mut() {
+            *vt = persistence.read()?;
+        }
+
+        self.b1t = persistence.read()?;
+        self.b2t = persistence.read()?;
+
+        Ok(())
+    }
+}
+impl<T,U,BE,SD> Persistence<T,Linear> for Adam<U,DeviceSimd<BE>,SD>
+    where T: LinearPersistence<U>,
+          U: Default + Clone + Copy + Debug + FromPrimitive +
+             Send + Sync + 'static,
+          SD: Scheduler<U>,
+          BE: Backend + Clone {
     fn save(&mut self, persistence: &mut T) -> Result<(), PersistenceError> {
         for &mt in self.mt.iter() {
             persistence.write(mt)?;
@@ -2088,11 +2616,11 @@ impl<U,D,SD> AdamBuilder<U,D,SD>
         }
     }
 }
-impl<U,SD> OptimizerBuilder<U,DeviceCpu> for AdamBuilder<U,DeviceCpu,SD>
+impl<U,SD> OptimizerBuilder<U,DeviceCpu,CpuOptimizer> for AdamBuilder<U,DeviceCpu,SD>
     where U: Default + Clone + Copy + Debug + FromPrimitive +
              Send + Sync + 'static,
           SD: Scheduler<U> + Clone,
-          Adam<U,DeviceCpu,SD>: Optimizer<U,DeviceCpu> {
+          Adam<U,DeviceCpu,SD>: Optimizer<U,DeviceCpu,CpuOptimizer> {
     type Output = Adam<U,DeviceCpu,SD>;
 
     fn build(&self,size:usize) -> Result<Self::Output,OptimizerBuildError> {
@@ -2100,18 +2628,30 @@ impl<U,SD> OptimizerBuilder<U,DeviceCpu> for AdamBuilder<U,DeviceCpu,SD>
     }
 }
 #[cfg(feature = "cuda")]
-impl<U,A,SD> OptimizerBuilder<U,DeviceGpu<A>> for AdamBuilder<U,DeviceGpu<A>,SD>
+impl<U,A,SD> OptimizerBuilder<U,DeviceGpu<A>,CudaOptimizer> for AdamBuilder<U,DeviceGpu<A>,SD>
     where U: Default + Clone + Copy + Debug + FromPrimitive +
              Send + Sync + 'static,
           SD: Scheduler<U> + Clone,
           A: CudaAllocator + 'static,
           CudaPtr<U,A>: WriteMemory<U>,
           DeviceGpu<A>: Device<U>,
-          Adam<U,DeviceGpu<A>,SD>: Optimizer<U,DeviceGpu<A>> {
+          Adam<U,DeviceGpu<A>,SD>: Optimizer<U,DeviceGpu<A>,CudaOptimizer> {
     type Output = Adam<U,DeviceGpu<A>,SD>;
 
     fn build(&self,size:usize) -> Result<Self::Output,OptimizerBuildError> {
         Adam::<_,DeviceGpu<A>,SD>::with_params(&self.device,size,self.lr,self.weight_decay,self.b1,self.b2,self.scheduler.clone())
+    }
+}
+impl<U,BE,SD> OptimizerBuilder<U,DeviceSimd<BE>,CpuOptimizer> for AdamBuilder<U,DeviceSimd<BE>,SD>
+    where U: Default + Clone + Copy + Debug + FromPrimitive +
+             Send + Sync + 'static, SD: Scheduler<U> + Clone,
+          BE: Backend + Clone,
+          DeviceSimd<BE>: Device<U>,
+          Adam<U,DeviceSimd<BE>,SD>: Optimizer<U,DeviceSimd<BE>,CpuOptimizer> {
+    type Output = Adam<U,DeviceSimd<BE>,SD>;
+
+    fn build(&self,size:usize) -> Result<Self::Output,OptimizerBuildError> {
+        Ok(Adam::<_,DeviceSimd<BE>,SD>::with_params(&self.device,size,self.lr,self.weight_decay,self.b1,self.b2,self.scheduler.clone()))
     }
 }
 /// AdamW Implementation
@@ -2185,12 +2725,14 @@ impl<U,SD> AdamW<U,DeviceCpu,SD>
         }
     }
 }
-impl<U,SD> Optimizer<U,DeviceCpu> for AdamW<U,DeviceCpu,SD>
+impl<U,D,SD> Optimizer<U,D,CpuOptimizer> for AdamW<U,D,SD>
     where U: Default + Clone + Copy + Debug + FromPrimitive +
              Add<Output=U> + Sub<Output=U> + Mul<Output=U> + Div<Output=U> +
              One + Sqrt +
              Send + Sync + 'static,
-          SD: Scheduler<U> {
+          SD: Scheduler<U>,
+          D: Device<U>,
+          Self: OptimizerState<U,D,Type=Box<[U]>> {
     type InternalType = [U];
     type InternalUpdateType<'a> = ShieldSlice<'a,U>;
 
@@ -2282,52 +2824,6 @@ impl<U,BE,SD> AdamW<U,DeviceSimd<BE>,SD>
         }
     }
 }
-impl<U,BE,SD> Optimizer<U,DeviceSimd<BE>> for AdamW<U,DeviceSimd<BE>,SD>
-    where U: Default + Clone + Copy + Debug + FromPrimitive +
-             Add<Output=U> + Sub<Output=U> + Mul<Output=U> + Div<Output=U> +
-             One + Sqrt +
-             Send + Sync + 'static,
-          SD: Scheduler<U>,
-          BE: Backend + Clone {
-    type InternalType = [U];
-    type InternalUpdateType<'a> = ShieldSlice<'a,U>;
-
-    #[inline]
-    fn update<'a>(&mut self, e: &'a [U], w: Self::InternalUpdateType<'a>) -> Result<(),TrainingError> {
-        let mut w = w;
-        let a = self.lr;
-        let weight_decay = self.weight_decay;
-        let b1 = self.b1;
-        let b2 = self.b2;
-        let b1t = self.b1t;
-        let b2t = self.b2t;
-
-        for ((w,&e),(mt,vt)) in w.iter_mut().zip(e.iter()).zip(self.mt.iter_mut().zip(self.vt.iter_mut())) {
-            *w = *w - weight_decay * *w;
-
-            *mt = b1 * *mt + (U::one() - self.b1) * e;
-            *vt = b2 * *vt + (U::one() - self.b2) * e * e;
-
-            *w = *w - a * (*mt / (U::one() - b1t)) / ((*vt / (U::one() - b2t)) + self.eps).sqrt();
-        }
-
-        self.b1t = b1t * b1;
-        self.b2t = b2t * b2;
-
-        Ok(())
-    }
-
-    fn on_step(&mut self, step: usize) -> Result<(),TrainingError> {
-        self.lr = self.scheduler.schedule(self.lr, step)?;
-        Ok(())
-    }
-
-
-    fn on_frequently_step(&mut self, step: usize, frequently_step: usize) -> Result<(), TrainingError> {
-        self.lr = self.scheduler.schedule_frequently(self.lr, step, frequently_step)?;
-        Ok(())
-    }
-}
 #[cfg(feature = "cuda")]
 impl<U,A> AdamW<U,DeviceGpu<A>,IdentityLR>
     where U: Default + Clone + Copy + Debug + FromPrimitive +
@@ -2390,7 +2886,7 @@ impl<U,A,SD> AdamW<U,DeviceGpu<A>,SD>
     }
 }
 #[cfg(feature = "cuda")]
-impl<U,A,SD> Optimizer<U,DeviceGpu<A>> for AdamW<U,DeviceGpu<A>,SD>
+impl<U,A,SD> Optimizer<U,DeviceGpu<A>,CudaOptimizer> for AdamW<U,DeviceGpu<A>,SD>
     where U: Default + Clone + Copy + Debug + FromPrimitive +
              Add<Output=U> + Sub<Output=U> + Mul<Output=U> + Div<Output=U> +
              Send + Sync + 'static,
@@ -2828,11 +3324,11 @@ impl<U,D,SD> AdamWBuilder<U,D,SD>
         }
     }
 }
-impl<U,SD> OptimizerBuilder<U,DeviceCpu> for AdamWBuilder<U,DeviceCpu,SD>
+impl<U,SD> OptimizerBuilder<U,DeviceCpu,CpuOptimizer> for AdamWBuilder<U,DeviceCpu,SD>
     where U: Default + Clone + Copy + Debug + FromPrimitive +
              Send + Sync + 'static,
           SD: Scheduler<U> + Clone,
-          AdamW<U,DeviceCpu,SD>: Optimizer<U,DeviceCpu> {
+          AdamW<U,DeviceCpu,SD>: Optimizer<U,DeviceCpu,CpuOptimizer> {
     type Output = AdamW<U,DeviceCpu,SD>;
 
     fn build(&self,size:usize) -> Result<Self::Output,OptimizerBuildError> {
@@ -2840,26 +3336,27 @@ impl<U,SD> OptimizerBuilder<U,DeviceCpu> for AdamWBuilder<U,DeviceCpu,SD>
     }
 }
 #[cfg(feature = "cuda")]
-impl<U,A,SD> OptimizerBuilder<U,DeviceGpu<A>> for AdamWBuilder<U,DeviceGpu<A>,SD>
+impl<U,A,SD> OptimizerBuilder<U,DeviceGpu<A>,CudaOptimizer> for AdamWBuilder<U,DeviceGpu<A>,SD>
     where U: Default + Clone + Copy + Debug + FromPrimitive +
              Send + Sync + 'static,
           SD: Scheduler<U> + Clone,
           A: CudaAllocator + 'static,
           CudaPtr<U,A>: WriteMemory<U>,
           DeviceGpu<A>: Device<U>,
-          AdamW<U,DeviceGpu<A>,SD>: Optimizer<U,DeviceGpu<A>> {
+          AdamW<U,DeviceGpu<A>,SD>: Optimizer<U,DeviceGpu<A>,CudaOptimizer> {
     type Output = AdamW<U,DeviceGpu<A>,SD>;
 
     fn build(&self,size:usize) -> Result<Self::Output,OptimizerBuildError> {
         AdamW::<_,DeviceGpu<A>,SD>::with_params(&self.device,size,self.lr,self.weight_decay,self.b1,self.b2,self.scheduler.clone())
     }
 }
-impl<U,BE,SD> OptimizerBuilder<U,DeviceSimd<BE>> for AdamWBuilder<U,DeviceSimd<BE>,SD>
+impl<U,BE,SD> OptimizerBuilder<U,DeviceSimd<BE>,CpuOptimizer> for AdamWBuilder<U,DeviceSimd<BE>,SD>
     where U: Default + Clone + Copy + Debug + FromPrimitive +
              Send + Sync + 'static,
           SD: Scheduler<U> + Clone,
           BE: Backend + Clone,
-          AdamW<U,DeviceSimd<BE>,SD>: Optimizer<U,DeviceSimd<BE>> {
+          DeviceSimd<BE>: Device<U>,
+          AdamW<U,DeviceSimd<BE>,SD>: Optimizer<U,DeviceSimd<BE>,CpuOptimizer> {
     type Output = AdamW<U,DeviceSimd<BE>,SD>;
 
     fn build(&self,size:usize) -> Result<Self::Output,OptimizerBuildError> {

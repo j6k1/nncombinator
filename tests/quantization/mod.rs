@@ -8,9 +8,13 @@ use simdoperator::backend::autoselect::AutoSelect;
 use simdoperator::backend::common::Backend;
 use nncombinator::activation::{ReLu, ReLuBuilder, SoftMax, SoftMaxBuilder};
 use nncombinator::arr::Arr;
+#[cfg(feature = "cuda")]
 use nncombinator::cuda::allocator::{DeviceAlloc, MemoryPoolAllocator};
+#[cfg(feature = "cuda")]
 use nncombinator::cuda::CudaTensor1dPtr;
-use nncombinator::device::{DeviceCpu, DeviceGpu, DeviceSimd};
+use nncombinator::device::{DeviceCpu, DeviceSimd};
+#[cfg(feature = "cuda")]
+use nncombinator::device::DeviceGpu;
 use nncombinator::layer::activation::{ActivationLayer, EvaluationActivationLayer};
 use nncombinator::layer::{AddLayer, BatchForward, BatchTrain, ForwardAll, Quantization};
 use nncombinator::layer::input::{QuantizedInputLayer};
@@ -20,7 +24,9 @@ use nncombinator::layer::quantization::DequantizeLayerBuilder;
 use nncombinator::lossfunction::CrossEntropyMulticlass;
 use nncombinator::optimizer::AdamWBuilder;
 use nncombinator::persistence::{BinFilePersistence};
-use crate::common::{assert_backward_all, assert_batch_backward, assert_batch_forward, assert_batch_loss, assert_batch_pre_train, assert_forward_all, assert_loss, assert_pre_train, assert_update_weight, SHARED_MEMORY_POOL};
+use crate::common::{assert_backward_all, assert_batch_backward, assert_batch_forward, assert_batch_loss, assert_batch_pre_train, assert_forward_all, assert_loss, assert_pre_train, assert_update_weight};
+#[cfg(feature = "cuda")]
+use crate::common::SHARED_MEMORY_POOL;
 
 #[test]
 fn test_mnist_for_quantization_cpu() {
@@ -620,6 +626,7 @@ fn test_mnist_for_evaluation_quantization_cpu_for_simd() {
 
     debug_assert!(correct_answers as f32 / count as f32 * 100. > 80.)
 }
+#[cfg(feature = "cuda")]
 #[test]
 fn test_mnist_for_quantization_gpu() {
     let mut rnd = prelude::thread_rng();

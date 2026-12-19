@@ -41,9 +41,13 @@ use crate::cuda::allocator::CudaAllocator;
 #[cfg(feature = "cuda")]
 use crate::cuda::kernel::device::{ReduceLinearBatch, ReduceLinearBatchArgs};
 use crate::layer::{OutputTensorScalar, TensorSize};
+use crate::optimizer::{CpuOptimizer, OptimizerKernel};
+#[cfg(feature = "cuda")]
+use crate::optimizer::CudaOptimizer;
 
 /// Trait that defines devices responsible for various computational processes of neural networks
 pub trait Device<U>: Clone + 'static {
+    type Optimizer: OptimizerKernel;
 }
 /// Characteristics defining devices responsible for various convolutional computations of neural networks
 pub trait DeviceReduce<T,R,U,const N:usize>
@@ -86,6 +90,7 @@ impl DeviceCpu {
     }
 }
 impl<U> Device<U> for DeviceCpu {
+    type Optimizer = CpuOptimizer;
 }
 impl<T,U,const N:usize> DeviceReduce<T,Arr<U,N>,U,N> for DeviceCpu
     where U: Default + Clone + Copy + Debug + Send + Sync + Add<Output=U> + 'static,
@@ -259,6 +264,7 @@ impl<A> DeviceAllocator<A> for DeviceGpu<A>
 #[cfg(feature = "cuda")]
 impl<U,A> Device<U> for DeviceGpu<A>
     where A: CudaAllocator + 'static {
+    type Optimizer = CudaOptimizer;
 }
 #[cfg(feature = "cuda")]
 impl<U,T,A,const N:usize> DeviceReduce<T,CudaTensor1dPtr<U,A,N>,U,N> for DeviceGpu<A>
@@ -393,7 +399,7 @@ impl<BE> DeviceSimd<BE> where BE: Backend {
     }
 }
 impl<U,BE> Device<U> for DeviceSimd<BE> where BE: Backend + Clone {
-
+    type Optimizer = CpuOptimizer;
 }
 impl<BE> Clone for DeviceSimd<BE> where BE: Backend + Clone {
     fn clone(&self) -> DeviceSimd<BE> {

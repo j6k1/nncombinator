@@ -35,7 +35,7 @@ pub trait BatchNormalizationLayerInstantiation<U,C,P,OP,D,I,PI,const N:usize>
           D: Device<U>,
           PI: InputTensorSize<N> + OutputTensorSize<N>,
           I: Debug + Send + Sync,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           [();N]: TensorSize {
     /// Create and return an instance with the specified scale, bias, and momentum.
     /// # Arguments
@@ -47,7 +47,7 @@ pub trait BatchNormalizationLayerInstantiation<U,C,P,OP,D,I,PI,const N:usize>
     /// * `b`- optimizer builder
     ///
     /// y = γx + β
-    fn with_params<B: OptimizerBuilder<U,D,Output=OP>>(parent:P,device:&D,scale:Arr<U,N>,bias:Arr<U,N>,momentum:U,b:&B)
+    fn with_params<B: OptimizerBuilder<U,D,D::Optimizer,Output=OP>>(parent:P,device:&D,scale:Arr<U,N>,bias:Arr<U,N>,momentum:U,b:&B)
         -> Result<BatchNormalizationLayer<U,C,P,OP,D,I,PI,N>,LayerInstantiationError>;
 
     /// Create and return an instance with the momentum.
@@ -59,7 +59,7 @@ pub trait BatchNormalizationLayerInstantiation<U,C,P,OP,D,I,PI,const N:usize>
     ///
     /// γ = 1, β = 0
     /// y = γx + β
-    fn with_momentum<B: OptimizerBuilder<U,D,Output=OP>>(parent:P,device:&D,momentum:U,b:&B)
+    fn with_momentum<B: OptimizerBuilder<U,D,D::Optimizer,Output=OP>>(parent:P,device:&D,momentum:U,b:&B)
         -> Result<BatchNormalizationLayer<U,C,P,OP,D,I,PI,N>,LayerInstantiationError>;
 
     /// Create and return an instance.
@@ -71,7 +71,7 @@ pub trait BatchNormalizationLayerInstantiation<U,C,P,OP,D,I,PI,const N:usize>
     /// γ = 1, β = 0
     /// y = γx + β
     /// momentum = 0.9
-    fn new<B: OptimizerBuilder<U,D,Output=OP>>(parent:P,device:&D,b:&B) -> Result<BatchNormalizationLayer<U,C,P,OP,D,I,PI,N>,LayerInstantiationError>;
+    fn new<B: OptimizerBuilder<U,D,D::Optimizer,Output=OP>>(parent:P,device:&D,b:&B) -> Result<BatchNormalizationLayer<U,C,P,OP,D,I,PI,N>,LayerInstantiationError>;
 }
 ///  BatchNormalization Layer Implementation
 pub struct BatchNormalizationLayer<U,C,P,OP,D,I,PI,const N:usize>
@@ -82,7 +82,7 @@ pub struct BatchNormalizationLayer<U,C,P,OP,D,I,PI,const N:usize>
           D: Device<U>,
           PI: InputTensorSize<N> + OutputTensorSize<N>,
           I: Debug + Send + Sync,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           [();N]: TensorSize {
     parent:P,
     device:D,
@@ -104,7 +104,7 @@ impl<U,C,P,OP,D,I,PI,const N:usize> InputTensorScalar for BatchNormalizationLaye
           D: Device<U>,
           PI: InputTensorSize<N> + OutputTensorSize<N>,
           I: Debug + Send + Sync,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           [();N]: TensorSize {
     type Scalar = U;
 }
@@ -116,7 +116,7 @@ impl<U,C,P,OP,D,I,PI,const N:usize> OutputTensorScalar for BatchNormalizationLay
           D: Device<U>,
           PI: InputTensorSize<N> + OutputTensorSize<N>,
           I: Debug + Send + Sync,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           [();N]: TensorSize {
     type Scalar = U;
 }
@@ -130,11 +130,11 @@ impl<U,C,P,OP,D,I,PI,const N:usize> BatchNormalizationLayerInstantiation<U,C,P,O
           I: Debug + Send + Sync,
           PI: BatchDataType + InputTensorSize<N> + OutputTensorSize<N> + Debug +
               InputTensorScalar + OutputTensorScalar + 'static,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceBatchNorm<U,C,PI,N>,
           <PI as BatchDataType>::Type: Debug + 'static,
           [();N]: TensorSize {
-    fn with_params<B: OptimizerBuilder<U,D,Output=OP>>(parent:P,device:&D,scale:Arr<U,N>,bias:Arr<U,N>,momentum:U,b:&B)
+    fn with_params<B: OptimizerBuilder<U,D,D::Optimizer,Output=OP>>(parent:P,device:&D,scale:Arr<U,N>,bias:Arr<U,N>,momentum:U,b:&B)
         -> Result<BatchNormalizationLayer<U,C,P,OP,D,I,PI,N>,LayerInstantiationError> {
 
         let running_mean = Arr::new();
@@ -164,7 +164,7 @@ impl<U,C,P,OP,D,I,PI,const N:usize> BatchNormalizationLayerInstantiation<U,C,P,O
         })
     }
 
-    fn with_momentum<B: OptimizerBuilder<U,D,Output=OP>>(parent:P,device:&D,momentum:U,b:&B)
+    fn with_momentum<B: OptimizerBuilder<U,D,D::Optimizer,Output=OP>>(parent:P,device:&D,momentum:U,b:&B)
         -> Result<BatchNormalizationLayer<U,C,P,OP,D,I,PI,N>,LayerInstantiationError> {
         let mut scale = Arr::new();
 
@@ -175,7 +175,7 @@ impl<U,C,P,OP,D,I,PI,const N:usize> BatchNormalizationLayerInstantiation<U,C,P,O
         Self::with_params(parent,device,scale,Arr::new(),momentum,b)
     }
 
-    fn new<B: OptimizerBuilder<U,D,Output=OP>>(parent:P,device:&D,b:&B)
+    fn new<B: OptimizerBuilder<U,D,D::Optimizer,Output=OP>>(parent:P,device:&D,b:&B)
         -> Result<BatchNormalizationLayer<U,C,P,OP,D,I,PI,N>,LayerInstantiationError> {
         Self::with_momentum(parent,device,U::from_f64(0.9).expect("An error occurred in floating point type conversion."),b)
     }
@@ -189,7 +189,7 @@ impl<U,C,P,OP,D,I,PI,const N:usize> Persistence<TextFilePersistence,Specialized>
           I: Debug + Send + Sync,
           PI: BatchDataType + InputTensorSize<N> + OutputTensorSize<N> +
               Debug + InputTensorScalar + OutputTensorScalar + 'static,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceBatchNorm<U,C,PI,N>,
           TextRecord: From<U>,
           ModelLoadError: From<<U as FromStr>::Err>,
@@ -278,7 +278,7 @@ impl<T,U,C,P,OP,D,I,PI,const N:usize> Persistence<T,Linear> for BatchNormalizati
           I: Debug + Send + Sync,
           PI: BatchDataType + InputTensorSize<N> + OutputTensorSize<N> + Debug +
               InputTensorScalar + OutputTensorScalar + 'static,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceBatchNorm<U,C,PI,N>,
           <PI as BatchDataType>::Type: Debug + 'static,
           [();N]: TensorSize {
@@ -353,7 +353,7 @@ impl<U,C,P,OP,D,I,PI,const N:usize> Forward<PI,Result<PI,EvaluateError>> for Bat
           I: Debug + Send + Sync,
           PI: BatchDataType + InputTensorSize<N> + OutputTensorSize<N> + Debug +
               InputTensorScalar + OutputTensorScalar + 'static,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           <PI as BatchDataType>::Type: Debug + 'static,
           [();N]: TensorSize {
     fn forward(&self,input:&PI) -> Result<PI,EvaluateError> {
@@ -369,7 +369,7 @@ impl<U,C,P,OP,D,I,PI,const N:usize> ForwardAll for BatchNormalizationLayer<U,C,P
           I: Debug + Send + Sync,
           PI: BatchDataType + InputTensorSize<N> + OutputTensorSize<N> + Debug +
               InputTensorScalar + OutputTensorScalar + 'static,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           <PI as BatchDataType>::Type: Debug + 'static,
           [();N]: TensorSize {
     type Input = I;
@@ -388,7 +388,7 @@ impl<U,C,P,OP,D,I,PI,const N:usize> PreTrainBase for BatchNormalizationLayer<U,C
           PI: BatchDataType + InputTensorSize<N> + OutputTensorSize<N> + Debug +
           InputTensorScalar + OutputTensorScalar + 'static,
           C: Debug,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           <PI as BatchDataType>::Type: Debug + 'static,
           [();N]: TensorSize
 {
@@ -405,7 +405,7 @@ impl<U,C,P,OP,D,I,PI,const N:usize> PreTrain for BatchNormalizationLayer<U,C,P,O
           PI: BatchDataType + InputTensorSize<N> + OutputTensorSize<N> + Debug +
               InputTensorScalar + OutputTensorScalar + 'static,
           C: Debug,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           <PI as BatchDataType>::Type: Debug + 'static,
           [();N]: TensorSize {
     fn pre_train(&self, input: Self::Input) -> Result<Self::OutStack, EvaluateError> {
@@ -434,7 +434,7 @@ impl<U,C,P,OP,D,I,PI,const N:usize> Backward<U,(&PI,&PI,&C,&C),Result<(PI,C,C),T
           PI: BatchDataType + InputTensorSize<N> + OutputTensorSize<N> +
               Debug + InputTensorScalar + OutputTensorScalar + 'static,
           C: Debug,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           <PI as BatchDataType>::Type: Debug + 'static,
           [();N]: TensorSize {
     fn backward(&mut self, (loss,input,saved_mean,saved_inv_variance): (&PI,&PI,&C,&C))
@@ -455,11 +455,11 @@ impl<U,C,P,OP,D,I,PI,const N:usize> BackwardBase for BatchNormalizationLayer<U,C
           PI: BatchDataType + InputTensorSize<N> + InputTensorSize<N> + OutputTensorSize<N> + Debug +
           InputTensorScalar + OutputTensorScalar + 'static,
           C: Debug,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceBatchNorm<U,C,PI,N> + DeviceBatchAveraging<C,U>,
           <PI as BatchDataType>::Type: Debug + 'static,
-          for<'a> &'a <OP as Optimizer<U,D>>::InternalType: From<&'a C>,
-          for<'a> <OP as Optimizer<U,D>>::InternalUpdateType<'a>: From<&'a mut C>,
+          for<'a> &'a <OP as Optimizer<U,D,D::Optimizer>>::InternalType: From<&'a C>,
+          for<'a> <OP as Optimizer<U,D,D::Optimizer>>::InternalUpdateType<'a>: From<&'a mut C>,
           [();N]: TensorSize {
     type LossInputScalar = U;
     type LossInput = PI;
@@ -473,11 +473,11 @@ impl<U,C,P,OP,D,I,PI,const N:usize> BackwardAll<U> for BatchNormalizationLayer<U
           PI: BatchDataType + InputTensorSize<N> + InputTensorSize<N> + OutputTensorSize<N> + Debug +
               InputTensorScalar + OutputTensorScalar + 'static,
           C: Debug,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceBatchNorm<U,C,PI,N> + DeviceBatchAveraging<C,U>,
           <PI as BatchDataType>::Type: Debug + 'static,
-          for<'a> &'a <OP as Optimizer<U,D>>::InternalType: From<&'a C>,
-          for<'a> <OP as Optimizer<U,D>>::InternalUpdateType<'a>: From<&'a mut C>,
+          for<'a> &'a <OP as Optimizer<U,D,D::Optimizer>>::InternalType: From<&'a C>,
+          for<'a> <OP as Optimizer<U,D,D::Optimizer>>::InternalUpdateType<'a>: From<&'a mut C>,
           [();N]: TensorSize {
     type LossOutput = <P as BackwardAll<U>>::LossOutput;
 
@@ -507,11 +507,11 @@ impl<U,C,P,OP,D,I,PI,const N:usize> UpdateWeight for BatchNormalizationLayer<U,C
           PI: BatchDataType + InputTensorSize<N> + OutputTensorSize<N> + Debug +
               InputTensorScalar + OutputTensorScalar + 'static,
           C: Debug,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           D: Device<U> + DeviceBatchAveraging<C,U>,
           <PI as BatchDataType>::Type: Debug + 'static,
-          for<'a> &'a <OP as Optimizer<U,D>>::InternalType: From<&'a C>,
-          for<'a> <OP as Optimizer<U,D>>::InternalUpdateType<'a>: From<&'a mut C>,
+          for<'a> &'a <OP as Optimizer<U,D,D::Optimizer>>::InternalType: From<&'a C>,
+          for<'a> <OP as Optimizer<U,D,D::Optimizer>>::InternalUpdateType<'a>: From<&'a mut C>,
           [();N]: TensorSize {
     type GradientStack = Cons<<P as UpdateWeight>::GradientStack,(C,C,Option<(C,C)>)>;
 
@@ -541,7 +541,7 @@ impl<U,P,OP,D,C,I,PI,const N:usize> PartialForward for BatchNormalizationLayer<U
           I: Debug + Send + Sync,
           PI: BatchDataType + InputTensorSize<N> + OutputTensorSize<N> + Debug +
               InputTensorScalar + OutputTensorScalar + 'static,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           <PI as BatchDataType>::Type: Debug + 'static,
           [();N]: TensorSize,
           Self: ForwardAll<Input=I,Output=PI> + PreTrain {
@@ -567,7 +567,7 @@ impl<U,P,OP,D,C,I,PI,const N:usize> ForwardDiff for BatchNormalizationLayer<U,C,
       I: Debug + Send + Sync,
       PI: BatchDataType + InputTensorSize<N> + OutputTensorSize<N> + Debug +
           InputTensorScalar + OutputTensorScalar + 'static,
-      OP: Optimizer<U,D>,
+      OP: Optimizer<U,D,D::Optimizer>,
       <PI as BatchDataType>::Type: Debug + 'static,
       [();N]: TensorSize,
       Self: ForwardAll<Input=I,Output=PI> + PreTrain {
@@ -586,7 +586,7 @@ impl<U,P,OP,D,C,I,PI,const N:usize> ContinueForward for BatchNormalizationLayer<
       I: Debug + Send + Sync,
       PI: BatchDataType + InputTensorSize<N> + OutputTensorSize<N> + Debug +
           InputTensorScalar + OutputTensorScalar + 'static,
-      OP: Optimizer<U,D>,
+      OP: Optimizer<U,D,D::Optimizer>,
       <PI as BatchDataType>::Type: Debug + 'static,
       [();N]: TensorSize,
       Self: ForwardAll<Input=I,Output=PI> + PreTrain {
@@ -607,7 +607,7 @@ impl<U,C,P,OP,D,I,PI,const N:usize> BatchForwardBase for BatchNormalizationLayer
           PI: BatchDataType + InputTensorSize<N> + OutputTensorSize<N> + Debug +
               InputTensorScalar + OutputTensorScalar + 'static,
           C: Debug,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           <I as BatchDataType>::Type: Debug,
           <PI as BatchDataType>::Type: Debug + 'static,
           [();N]: TensorSize,
@@ -626,7 +626,7 @@ impl<U,C,P,OP,D,I,PI,const N:usize> BatchForward for BatchNormalizationLayer<U,C
           PI: BatchDataType + InputTensorSize<N> + OutputTensorSize<N> + Debug +
               InputTensorScalar + OutputTensorScalar + 'static,
           C: Debug,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           <I as BatchDataType>::Type: Debug,
           <PI as BatchDataType>::Type: Debug + 'static,
           [();N]: TensorSize {
@@ -646,7 +646,7 @@ impl<U,C,P,OP,D,I,PI,const N:usize> BatchPreTrainBase for BatchNormalizationLaye
           D: Device<U> + DeviceBatchNorm<U,C,PI,N>,
           I: Debug + Send + Sync + BatchDataType,
           C: Debug,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           PI: BatchDataType + InputTensorSize<N> + OutputTensorSize<N> + Debug +
               InputTensorScalar + OutputTensorScalar + 'static,
           <PI as BatchDataType>::Type: Debug + 'static,
@@ -666,7 +666,7 @@ impl<U,C,P,OP,D,I,PI,const N:usize> BatchPreTrain for BatchNormalizationLayer<U,
           D: Device<U> + DeviceBatchNorm<U,C,PI,N>,
           I: Debug + Send + Sync + BatchDataType,
           C: Debug,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           PI: BatchDataType + InputTensorSize<N> + OutputTensorSize<N> + Debug +
               InputTensorScalar + OutputTensorScalar + 'static,
           <PI as BatchDataType>::Type: Debug + 'static,
@@ -698,15 +698,15 @@ impl<U,C,P,OP,D,I,PI,const N:usize> BatchBackwardBase for BatchNormalizationLaye
              BatchBackward<U,BatchLossInput=<PI as BatchDataType>::Type>,
           U: Default + Clone + Copy + Debug + Send + Sync + 'static,
           I: Debug + Send + Sync + BatchDataType,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           PI: BatchDataType + InputTensorSize<N> + OutputTensorSize<N> + Debug +
           InputTensorScalar + OutputTensorScalar + 'static,
           C: Debug,
           <PI as BatchDataType>::Type: Debug + 'static,
           <I as BatchDataType>::Type: Debug,
           D: Device<U> + DeviceBatchNorm<U,C,PI,N> + DeviceBatchAveraging<C,U>,
-          for<'a> &'a <OP as Optimizer<U,D>>::InternalType: From<&'a C>,
-          for<'a> <OP as Optimizer<U,D>>::InternalUpdateType<'a>: From<&'a mut C>,
+          for<'a> &'a <OP as Optimizer<U,D,D::Optimizer>>::InternalType: From<&'a C>,
+          for<'a> <OP as Optimizer<U,D,D::Optimizer>>::InternalUpdateType<'a>: From<&'a mut C>,
           [();N]: TensorSize {
     type BatchLossInput = <PI as BatchDataType>::Type;
     type BatchLossOutput = <P as BatchBackwardBase>::BatchLossOutput;
@@ -720,15 +720,15 @@ impl<U,C,P,OP,D,I,PI,const N:usize> BatchBackward<U> for BatchNormalizationLayer
              BatchBackward<U,BatchLossInput=<PI as BatchDataType>::Type>,
           U: Default + Clone + Copy + Debug + Send + Sync + 'static,
           I: Debug + Send + Sync + BatchDataType,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           PI: BatchDataType + InputTensorSize<N> + OutputTensorSize<N> + Debug +
               InputTensorScalar + OutputTensorScalar + 'static,
           C: Debug,
           <PI as BatchDataType>::Type: Debug + 'static,
           <I as BatchDataType>::Type: Debug,
           D: Device<U> + DeviceBatchNorm<U,C,PI,N> + DeviceBatchAveraging<C,U>,
-          for<'a> &'a <OP as Optimizer<U,D>>::InternalType: From<&'a C>,
-          for<'a> <OP as Optimizer<U,D>>::InternalUpdateType<'a>: From<&'a mut C>,
+          for<'a> &'a <OP as Optimizer<U,D,D::Optimizer>>::InternalType: From<&'a C>,
+          for<'a> <OP as Optimizer<U,D,D::Optimizer>>::InternalUpdateType<'a>: From<&'a mut C>,
           [();N]: TensorSize {
     fn batch_backward(&mut self, input: Self::BatchLossInput, stack: Self::BatchOutStack)
         -> Result<(<Self as BatchBackwardBase>::BatchLossOutput,<Self as UpdateWeight>::GradientStack), TrainingError> {
@@ -761,7 +761,7 @@ impl<U,C,P,OP,D,I,PI,const N:usize> OnStep for BatchNormalizationLayer<U,C,P,OP,
           D: Device<U>,
           I: Debug + Send + Sync,
           PI: InputTensorSize<N> + OutputTensorSize<N>,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           [();N]: TensorSize {
     fn on_step(&mut self, step: usize) -> Result<(), TrainingError> {
         self.scale_optimizer.on_step(step)?;
@@ -814,8 +814,8 @@ impl<const N:usize> BatchNormalizationLayerBuilder<N>
               D: Device<U>,
               PI: InputTensorSize<N> + OutputTensorSize<N> + InputTensorScalar + OutputTensorScalar,
               I: Debug + Send + Sync,
-              OP: Optimizer<U,D>,
-              B: OptimizerBuilder<U,D,Output=OP>,
+              OP: Optimizer<U,D,D::Optimizer>,
+              B: OptimizerBuilder<U,D,D::Optimizer,Output=OP>,
               BatchNormalizationLayer<U,C,P,OP,D,I,PI,N> : BatchNormalizationLayerInstantiation<U,C,P,OP,D,I,PI,N> {
         Ok(BatchNormalizationLayer::with_params(parent,device,scale,bias,momentum,b)?)
     }
@@ -831,7 +831,7 @@ impl<const N:usize> BatchNormalizationLayerBuilder<N>
     ///
     /// This function may return the following errors
     /// * [`LayerInstantiationError`]
-    pub fn build_with_momentum<U,C,P,OP,D,I,PI,B: OptimizerBuilder<U,D>>(&self,parent:P,device:&D,momentum:U,b:&B)
+    pub fn build_with_momentum<U,C,P,OP,D,I,PI,B: OptimizerBuilder<U,D,D::Optimizer>>(&self,parent:P,device:&D,momentum:U,b:&B)
         -> Result<BatchNormalizationLayer<U,C,P,OP,D,I,PI,N>,LayerInstantiationError>
         where P: ForwardAll<Input=I,Output=PI> + BackwardAll<U,LossInput=PI,LossInputScalar=U> +
                  PreTrain +
@@ -840,8 +840,8 @@ impl<const N:usize> BatchNormalizationLayerBuilder<N>
               D: Device<U>,
               PI: InputTensorSize<N> + OutputTensorSize<N> + InputTensorScalar + OutputTensorScalar,
               I: Debug + Send + Sync,
-              OP: Optimizer<U,D>,
-              B: OptimizerBuilder<U,D,Output=OP>,
+              OP: Optimizer<U,D,D::Optimizer>,
+              B: OptimizerBuilder<U,D,D::Optimizer,Output=OP>,
               BatchNormalizationLayer<U,C,P,OP,D,I,PI,N> : BatchNormalizationLayerInstantiation<U,C,P,OP,D,I,PI,N>{
         Ok(BatchNormalizationLayer::with_momentum(parent,device,momentum,b)?)
     }
@@ -866,8 +866,8 @@ impl<const N:usize> BatchNormalizationLayerBuilder<N>
               PI: BatchDataType + InputTensorSize<N> + OutputTensorSize<N> + Debug +
                   InputTensorScalar + OutputTensorScalar,
               I: Debug + Send + Sync,
-              OP: Optimizer<U,D>,
-              B: OptimizerBuilder<U,D,Output=OP>,
+              OP: Optimizer<U,D,D::Optimizer>,
+              B: OptimizerBuilder<U,D,D::Optimizer,Output=OP>,
               BatchNormalizationLayer<U,C,P,OP,D,I,PI,N> : BatchNormalizationLayerInstantiation<U,C,P,OP,D,I,PI,N> {
         Ok(BatchNormalizationLayer::new(parent,device,b)?)
     }
@@ -882,7 +882,7 @@ impl<U,C,P,OP,D,I,PI,const N:usize> PersistProgress<TextFilePersistence,Speciali
           I: Debug + Send + Sync,
           PI: BatchDataType + InputTensorSize<N> + OutputTensorSize<N> + Debug +
               InputTensorScalar + OutputTensorScalar + 'static,
-          OP: Optimizer<U,D> + Persistence<TextFilePersistence,Specialized>,
+          OP: Optimizer<U,D,D::Optimizer> + Persistence<TextFilePersistence,Specialized>,
           D: Device<U> + DeviceBatchNorm<U,C,PI,N>,
           <PI as BatchDataType>::Type: Debug + 'static,
           TextRecord: From<U>,
@@ -920,7 +920,7 @@ impl<T,U,C,P,OP,D,I,PI,const N:usize> PersistProgress<T,Linear> for BatchNormali
           I: Debug + Send + Sync,
           PI: BatchDataType + InputTensorSize<N> + OutputTensorSize<N> +
               Debug + InputTensorScalar + OutputTensorScalar + 'static,
-          OP: Optimizer<U,D> + Persistence<T,Linear>,
+          OP: Optimizer<U,D,D::Optimizer> + Persistence<T,Linear>,
           D: Device<U> + DeviceBatchNorm<U,C,PI,N>,
           <PI as BatchDataType>::Type: Debug + 'static,
           [();N]: TensorSize {
@@ -951,7 +951,7 @@ impl<U,C,P,OP,D,I,PI,const N:usize> InputScale for BatchNormalizationLayer<U,C,P
       I: Debug + Send + Sync,
       PI: BatchDataType + InputTensorSize<N> + OutputTensorSize<N> + Debug +
       InputTensorScalar + OutputTensorScalar + 'static,
-      OP: Optimizer<U,D>,
+      OP: Optimizer<U,D,D::Optimizer>,
       <PI as BatchDataType>::Type: Debug + 'static,
       [();N]: TensorSize {
     fn input_scale(&self) -> f32 {
@@ -967,7 +967,7 @@ impl<U,C,P,OP,D,I,PI,const N:usize> BridgeBase for BatchNormalizationLayer<U,C,P
           I: Debug + Send + Sync,
           PI: BatchDataType + InputTensorSize<N> + OutputTensorSize<N> + Debug +
           InputTensorScalar<Scalar=U> + OutputTensorScalar<Scalar=U> + 'static,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           <PI as BatchDataType>::Type: Debug + BatchSize + 'static,
           [();N]: TensorSize {
     type UseDevice = D;
@@ -984,7 +984,7 @@ impl<U,C,P,OP,D,I,PI,const N:usize> Bridge for BatchNormalizationLayer<U,C,P,OP,
           I: Debug + Send + Sync,
           PI: BatchDataType + InputTensorSize<N> + OutputTensorSize<N> + Debug +
           InputTensorScalar<Scalar=U> + OutputTensorScalar<Scalar=U> + 'static,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           <PI as BatchDataType>::Type: Debug + BatchSize + 'static,
           [();N]: TensorSize {
     type RealMapper<'a> = IdentityMapper<'a,PI,Self::UseDevice> where Self: 'a;
@@ -1002,7 +1002,7 @@ impl<U,C,P,OP,D,I,PI,const N:usize> BridgeRepr for BatchNormalizationLayer<U,C,P
           I: Debug + Send + Sync,
           PI: BatchDataType + InputTensorSize<N> + OutputTensorSize<N> + Debug +
               InputTensorScalar<Scalar=U> + OutputTensorScalar<Scalar=U> + 'static,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           <PI as BatchDataType>::Type: Debug + BatchSize + 'static,
           [();N]: TensorSize {
     type RepresentationOutput = PI;
@@ -1025,7 +1025,7 @@ impl<U,C,P,OP,D,I,PI,const N:usize> BatchBridge for BatchNormalizationLayer<U,C,
       PI: BatchDataType + InputTensorSize<N> + OutputTensorSize<N> + Debug +
           InputTensorScalar<Scalar=U> + OutputTensorScalar<Scalar=U> + 'static,
       C: Debug,
-      OP: Optimizer<U,D>,
+      OP: Optimizer<U,D,D::Optimizer>,
       <I as BatchDataType>::Type: Debug + 'static,
       <PI as BatchDataType>::Type: Debug + BatchSize +
                                    InputTensorScalar<Scalar=U> + OutputTensorScalar<Scalar=U> + 'static,
@@ -1048,7 +1048,7 @@ impl<U,C,P,OP,D,I,PI,const N:usize> BatchBridgeRepr for BatchNormalizationLayer<
           PI: BatchDataType + InputTensorSize<N> + OutputTensorSize<N> + Debug +
           InputTensorScalar<Scalar=U> + OutputTensorScalar<Scalar=U> + 'static,
           C: Debug,
-          OP: Optimizer<U,D>,
+          OP: Optimizer<U,D,D::Optimizer>,
           <I as BatchDataType>::Type: Debug + 'static,
           <PI as BatchDataType>::Type: Debug + BatchSize +
           InputTensorScalar<Scalar=U> + OutputTensorScalar<Scalar=U> + 'static,

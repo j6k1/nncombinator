@@ -12,6 +12,7 @@ pub mod common;
 pub mod logging;
 pub mod scheduler;
 pub mod persistence;
+pub mod optimizer;
 
 #[cfg(feature = "cuda")]
 pub mod cuda;

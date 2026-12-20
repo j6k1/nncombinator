@@ -203,7 +203,6 @@ impl<U,SO,P,I,PI,CI,D> PartialForward for BridgeLayer<U,SO,P,I,PI,CI,D>
           PI: Debug + BatchDataType + InputTensorScalar + 'static,
           CI: Debug + BatchDataType + 'static + OutputTensorScalar,
           I: Debug + Send + Sync {
-    type PartialInput = <P as PartialForward>::PartialInput;
     type PartialOutput = <P as PartialForward>::PartialOutput;
     type DiffInput = <P as PartialForward>::DiffInput;
 
@@ -211,7 +210,7 @@ impl<U,SO,P,I,PI,CI,D> PartialForward for BridgeLayer<U,SO,P,I,PI,CI,D>
         Ok(self.parent.partial_forward(input)?)
     }
 
-    fn partial_forward_by_diff(&self, input: Self::DiffInput, partial_input:&Self::PartialInput)
+    fn partial_forward_by_diff(&self, input: Self::DiffInput, partial_input:&Self::PartialOutput)
         -> Result<Self::PartialOutput, EvaluateError> {
         Ok(self.parent.partial_forward_by_diff(input,partial_input)?)
     }
@@ -226,7 +225,7 @@ impl<U,SO,P,I,PI,CI,D> ForwardDiff for BridgeLayer<U,SO,P,I,PI,CI,D>
           PI: Debug + BatchDataType + InputTensorScalar + 'static,
           CI: Debug + BatchDataType + 'static + OutputTensorScalar,
           I: Debug + Send + Sync {
-    fn forward_diff(&self, input: Self::DiffInput, partial_input:&Self::PartialInput) -> Result<Self::Output, EvaluateError> {
+    fn forward_diff(&self, input: Self::DiffInput, partial_input:&Self::PartialOutput) -> Result<Self::Output, EvaluateError> {
         Ok(self.device.bridge_forward(&self.parent.forward_diff(input,partial_input)?)?)
     }
 }
@@ -240,7 +239,7 @@ impl<U,SO,P,I,PI,CI,D> ContinueForward for BridgeLayer<U,SO,P,I,PI,CI,D>
           PI: Debug + BatchDataType + 'static + InputTensorScalar,
           CI: Debug + BatchDataType + 'static + OutputTensorScalar,
           I: Debug + Send + Sync {
-    fn continue_forward(&self, input: &Self::PartialInput) -> Result<Self::Output, EvaluateError> {
+    fn continue_forward(&self, input: &Self::PartialOutput) -> Result<Self::Output, EvaluateError> {
         Ok(self.device.bridge_forward(&self.parent.continue_forward(input)?)?)
     }
 }

@@ -410,7 +410,6 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> PartialForward for Linear
           [();NO]: TensorSize,
           Self: ForwardAll<Input=I>,
           Self: PreTrain {
-    type PartialInput = <P as PartialForward>::PartialInput;
     type PartialOutput = <P as PartialForward>::PartialOutput;
     type DiffInput = <P as PartialForward>::DiffInput;
 
@@ -418,7 +417,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> PartialForward for Linear
         Ok(self.parent.partial_forward(input)?)
     }
 
-    fn partial_forward_by_diff(&self, input: Self::DiffInput, partial_input: &Self::PartialInput)
+    fn partial_forward_by_diff(&self, input: Self::DiffInput, partial_input: &Self::PartialOutput)
         -> Result<Self::PartialOutput, EvaluateError> {
         Ok(self.parent.partial_forward_by_diff(input,partial_input)?)
     }
@@ -438,7 +437,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> ForwardDiff for LinearLay
           [();NI]: TensorSize,
           [();NO]: TensorSize,
           Self: ForwardAll<Input=I,Output=<D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output> + PreTrain {
-    fn forward_diff(&self, input: Self::DiffInput, partial_input: &Self::PartialInput) -> Result<Self::Output, EvaluateError> {
+    fn forward_diff(&self, input: Self::DiffInput, partial_input: &Self::PartialOutput) -> Result<Self::Output, EvaluateError> {
         let input = self.parent.forward_diff(input,partial_input)?;
 
         Ok(self.device.forward_linear(&self.bias,&self.units,&input.into())?)
@@ -459,7 +458,7 @@ impl<U,C,BC,P,D,I,PI,OP,const NI:usize,const NO:usize> ContinueForward for Linea
           [();NI]: TensorSize,
           [();NO]: TensorSize,
           Self: ForwardAll<Input=I,Output=<D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output> + PreTrain {
-    fn continue_forward(&self, input: &Self::PartialInput) -> Result<Self::Output, EvaluateError> {
+    fn continue_forward(&self, input: &Self::PartialOutput) -> Result<Self::Output, EvaluateError> {
         let input = self.parent.continue_forward(input)?;
 
         Ok(self.device.forward_linear(&self.bias,&self.units,&input.into())?)
@@ -1496,7 +1495,6 @@ impl<U,W,C,BC,P,D,I,PI,LI,OP,const NI:usize,const NO:usize> PartialForward
           [();NO]: TensorSize,
           Self: ForwardAll<Input=I>,
           Self: PreTrain {
-    type PartialInput = <P as PartialForward>::PartialInput;
     type PartialOutput = <P as PartialForward>::PartialOutput;
     type DiffInput = <P as PartialForward>::DiffInput;
 
@@ -1504,7 +1502,7 @@ impl<U,W,C,BC,P,D,I,PI,LI,OP,const NI:usize,const NO:usize> PartialForward
         Ok(self.parent.partial_forward(input)?)
     }
 
-    fn partial_forward_by_diff(&self, input: Self::DiffInput, partial_input: &Self::PartialInput)
+    fn partial_forward_by_diff(&self, input: Self::DiffInput, partial_input: &Self::PartialOutput)
         -> Result<Self::PartialOutput, EvaluateError> {
         Ok(self.parent.partial_forward_by_diff(input,partial_input)?)
     }
@@ -1527,7 +1525,7 @@ impl<U,W,C,BC,P,D,I,PI,LI,OP,const NI:usize,const NO:usize> ForwardDiff
           [();NI]: TensorSize,
           [();NO]: TensorSize,
           Self: ForwardAll<Input=I,Output=D::Output> + PreTrain {
-    fn forward_diff(&self, input: Self::DiffInput, partial_input: &Self::PartialInput) -> Result<Self::Output, EvaluateError> {
+    fn forward_diff(&self, input: Self::DiffInput, partial_input: &Self::PartialOutput) -> Result<Self::Output, EvaluateError> {
         let input = self.parent.forward_diff(input,partial_input)?;
 
         Ok(self.device.forward_linear(self.shift,&self.qbias,&self.qunits,&input.into())?)
@@ -1551,7 +1549,7 @@ impl<U,W,C,BC,P,D,I,PI,LI,OP,const NI:usize,const NO:usize> ContinueForward
           [();NI]: TensorSize,
           [();NO]: TensorSize,
           Self: ForwardAll<Input=I,Output=D::Output> + PreTrain {
-    fn continue_forward(&self, input: &Self::PartialInput) -> Result<Self::Output, EvaluateError> {
+    fn continue_forward(&self, input: &Self::PartialOutput) -> Result<Self::Output, EvaluateError> {
         let input = self.parent.continue_forward(input)?;
 
         Ok(self.device.forward_linear(self.shift,&self.qbias,&self.qunits,&input.into())?)
@@ -2446,7 +2444,6 @@ impl<U,W,C,BC,P,D,I,PI,RI,const NI:usize,const NO:usize> PartialForward
           [();NI]: TensorSize,
           [();NO]: TensorSize,
           Self: ForwardAll<Input=I> {
-    type PartialInput = <P as PartialForward>::PartialInput;
     type PartialOutput = <P as PartialForward>::PartialOutput;
     type DiffInput = <P as PartialForward>::DiffInput;
 
@@ -2454,7 +2451,7 @@ impl<U,W,C,BC,P,D,I,PI,RI,const NI:usize,const NO:usize> PartialForward
         Ok(self.parent.partial_forward(input)?)
     }
 
-    fn partial_forward_by_diff(&self, input: Self::DiffInput, partial_input: &Self::PartialInput)
+    fn partial_forward_by_diff(&self, input: Self::DiffInput, partial_input: &Self::PartialOutput)
         -> Result<Self::PartialOutput, EvaluateError> {
         Ok(self.parent.partial_forward_by_diff(input,partial_input)?)
     }
@@ -2477,7 +2474,7 @@ impl<U,W,C,BC,P,D,I,PI,RI,const NI:usize,const NO:usize> ForwardDiff
           [();NI]: TensorSize,
           [();NO]: TensorSize,
           Self: ForwardAll<Input=I,Output=D::Output> {
-    fn forward_diff(&self, input: Self::DiffInput, partial_input: &Self::PartialInput) -> Result<Self::Output, EvaluateError> {
+    fn forward_diff(&self, input: Self::DiffInput, partial_input: &Self::PartialOutput) -> Result<Self::Output, EvaluateError> {
         let input = self.parent.forward_diff(input,partial_input)?;
 
         Ok(self.device.forward_linear(self.shift,&self.bias,&self.units,&input.into())?)
@@ -2501,7 +2498,7 @@ impl<U,W,C,BC,P,D,I,PI,RI,const NI:usize,const NO:usize> ContinueForward
           [();NI]: TensorSize,
           [();NO]: TensorSize,
           Self: ForwardAll<Input=I,Output=D::Output> {
-    fn continue_forward(&self, input: &Self::PartialInput) -> Result<Self::Output, EvaluateError> {
+    fn continue_forward(&self, input: &Self::PartialOutput) -> Result<Self::Output, EvaluateError> {
         let input = self.parent.continue_forward(input)?;
 
         Ok(self.device.forward_linear(self.shift,&self.bias,&self.units,&input.into())?)
@@ -3210,7 +3207,6 @@ impl<'a,U,C,BC,P,D,OP,I,DI,PI,const NI:usize,const NO:usize> PartialForward for 
           OP: Optimizer<U,D,D::Optimizer>,
           Self: ForwardAll<Input=I> +
                 PreTrain {
-    type PartialInput = <D as DeviceDiffLinear<'a,U,DI,C,NI,NO>>::Output;
     type PartialOutput = <D as DeviceDiffLinear<'a,U,DI,C,NI,NO>>::Output;
     type DiffInput = DI;
 
@@ -3219,7 +3215,7 @@ impl<'a,U,C,BC,P,D,OP,I,DI,PI,const NI:usize,const NO:usize> PartialForward for 
         Ok(self.device.forward_linear(&self.bias,&self.units,&input)?)
     }
 
-    fn partial_forward_by_diff(&self, input: Self::DiffInput, partial_input: &Self::PartialInput)
+    fn partial_forward_by_diff(&self, input: Self::DiffInput, partial_input: &Self::PartialOutput)
         -> Result<Self::PartialOutput, EvaluateError> {
         Ok(self.device.forward_diff_linear(&self.units,input,partial_input)?)
     }
@@ -3239,7 +3235,7 @@ impl<'a,U,C,BC,P,D,OP,I,DI,PI,const NI:usize,const NO:usize> ForwardDiff for Dif
           OP: Optimizer<U,D,D::Optimizer>,
           Self: ForwardAll<Input=I,Output=<D as DeviceLinear<U,C,BC,PI,NI,NO>>::Output> +
                 PreTrain {
-    fn forward_diff(&self, input: Self::DiffInput, partial_input: &Self::PartialInput) -> Result<Self::Output, EvaluateError> {
+    fn forward_diff(&self, input: Self::DiffInput, partial_input: &Self::PartialOutput) -> Result<Self::Output, EvaluateError> {
         Ok(self.device.forward_diff_linear(&self.units,input,partial_input)?)
     }
 }
@@ -3256,9 +3252,9 @@ impl<'a,U,C,BC,P,D,OP,I,DI,PI,const NI:usize,const NO:usize> ContinueForward for
           DI: Debug,
           PI: Debug + InputTensorSize<NI> + BatchDataType,
           OP: Optimizer<U,D,D::Optimizer>,
-          Self: ForwardAll<Input=I,Output=Self::PartialInput> +
+          Self: ForwardAll<Input=I,Output=Self::PartialOutput> +
                 PreTrain {
-    fn continue_forward(&self, input: &Self::PartialInput) -> Result<Self::Output, EvaluateError> {
+    fn continue_forward(&self, input: &Self::PartialOutput) -> Result<Self::Output, EvaluateError> {
         Ok(self.device.clone_diff_linear_forward_output(input)?)
     }
 }

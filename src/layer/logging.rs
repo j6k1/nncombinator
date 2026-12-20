@@ -301,7 +301,6 @@ impl<U,P,I,PI,LI,D> PartialForward for LoggingLayer<U,P,I,PI,LI,D>
           LI: Debug + 'static + BatchDataType + InputTensorScalar,
           I: Debug + Send + Sync,
           <P as BackwardBase>::LossInput: BatchDataType + Debug + 'static {
-    type PartialInput = <P as PartialForward>::PartialInput;
     type PartialOutput = <P as PartialForward>::PartialOutput;
     type DiffInput = <P as PartialForward>::DiffInput;
 
@@ -309,7 +308,7 @@ impl<U,P,I,PI,LI,D> PartialForward for LoggingLayer<U,P,I,PI,LI,D>
         Ok(self.parent.partial_forward(input)?)
     }
 
-    fn partial_forward_by_diff(&self, input: Self::DiffInput, partial_input: &Self::PartialInput)
+    fn partial_forward_by_diff(&self, input: Self::DiffInput, partial_input: &Self::PartialOutput)
         -> Result<Self::PartialOutput, EvaluateError> {
         Ok(self.parent.partial_forward_by_diff(input,partial_input)?)
     }
@@ -325,7 +324,7 @@ impl<U,P,I,PI,LI,D> ForwardDiff for LoggingLayer<U,P,I,PI,LI,D>
       LI: Debug + 'static + BatchDataType + InputTensorScalar,
       I: Debug + Send + Sync,
           <P as BackwardBase>::LossInput: BatchDataType + Debug + 'static {
-    fn forward_diff(&self, input: Self::DiffInput, partial_input: &Self::PartialInput) -> Result<Self::Output, EvaluateError> {
+    fn forward_diff(&self, input: Self::DiffInput, partial_input: &Self::PartialOutput) -> Result<Self::Output, EvaluateError> {
         let r = self.parent.forward_diff(input,partial_input)?;
 
         for logger in self.forward_loggers.iter() {
@@ -346,7 +345,7 @@ impl<U,P,I,PI,LI,D> ContinueForward for LoggingLayer<U,P,I,PI,LI,D>
       LI: Debug + 'static + BatchDataType + InputTensorScalar,
       I: Debug + Send + Sync,
       <P as BackwardBase>::LossInput: BatchDataType + Debug + 'static {
-    fn continue_forward(&self, input: &Self::PartialInput) -> Result<Self::Output, EvaluateError> {
+    fn continue_forward(&self, input: &Self::PartialOutput) -> Result<Self::Output, EvaluateError> {
         let r = self.parent.continue_forward(input)?;
 
         for logger in self.forward_loggers.iter() {

@@ -222,8 +222,6 @@ pub trait Train<U,L>: PreTrain {
 }
 /// Implementation of a function to return the intermediate results of forward propagation for difference calculation
 pub trait PartialForward: ForwardAll {
-    /// Input data types for intermediate results during forward propagation
-    type PartialInput: Debug;
     /// Output data types for intermediate results during forward propagation
     type PartialOutput: Debug;
     /// Forward Propagation Differential Input Information
@@ -246,7 +244,7 @@ pub trait PartialForward: ForwardAll {
     ///
     /// This function may return the following errors
     /// * [`EvaluateError`]
-    fn partial_forward_by_diff(&self, input:Self::DiffInput, partial_input:&Self::PartialInput)
+    fn partial_forward_by_diff(&self, input:Self::DiffInput, partial_input:&Self::PartialOutput)
         -> Result<Self::PartialOutput, EvaluateError>;
 }
 /// Implementation of a process performing forward propagation calculations from differential input values
@@ -259,7 +257,7 @@ pub trait ForwardDiff: PartialForward {
     ///
     /// This function may return the following errors
     /// * [`EvaluateError`]
-    fn forward_diff(&self, input:Self::DiffInput, partial_input:&Self::PartialInput) -> Result<Self::Output, EvaluateError>;
+    fn forward_diff(&self, input:Self::DiffInput, partial_input:&Self::PartialOutput) -> Result<Self::Output, EvaluateError>;
 }
 /// Implementation of the process for performing forward propagation calculations from precomputed values
 pub trait ContinueForward: PartialForward {
@@ -271,7 +269,7 @@ pub trait ContinueForward: PartialForward {
     ///
     /// This function may return the following errors
     /// * [`EvaluateError`]
-    fn continue_forward(&self, input:&Self::PartialInput) -> Result<Self::Output, EvaluateError>;
+    fn continue_forward(&self, input:&Self::PartialOutput) -> Result<Self::Output, EvaluateError>;
 }
 /// Trait defining the relevant type of implementation of forward propagation of neural networks by batch processing.
 pub trait BatchForwardBase: ForwardAll {

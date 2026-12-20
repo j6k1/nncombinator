@@ -545,7 +545,6 @@ impl<U,P,OP,D,C,I,PI,const N:usize> PartialForward for BatchNormalizationLayer<U
           <PI as BatchDataType>::Type: Debug + 'static,
           [();N]: TensorSize,
           Self: ForwardAll<Input=I,Output=PI> + PreTrain {
-    type PartialInput = <P as PartialForward>::PartialInput;
     type PartialOutput = <P as PartialForward>::PartialOutput;
     type DiffInput = <P as PartialForward>::DiffInput;
 
@@ -553,7 +552,7 @@ impl<U,P,OP,D,C,I,PI,const N:usize> PartialForward for BatchNormalizationLayer<U
         Ok(self.parent.partial_forward(input)?)
     }
 
-    fn partial_forward_by_diff(&self, input: Self::DiffInput, partial_input:&Self::PartialInput)
+    fn partial_forward_by_diff(&self, input: Self::DiffInput, partial_input:&Self::PartialOutput)
         -> Result<Self::PartialOutput, EvaluateError> {
         Ok(self.parent.partial_forward_by_diff(input, partial_input)?)
     }
@@ -571,7 +570,7 @@ impl<U,P,OP,D,C,I,PI,const N:usize> ForwardDiff for BatchNormalizationLayer<U,C,
       <PI as BatchDataType>::Type: Debug + 'static,
       [();N]: TensorSize,
       Self: ForwardAll<Input=I,Output=PI> + PreTrain {
-    fn forward_diff(&self, input: Self::DiffInput, partial_input:&Self::PartialInput) -> Result<Self::Output, EvaluateError> {
+    fn forward_diff(&self, input: Self::DiffInput, partial_input:&Self::PartialOutput) -> Result<Self::Output, EvaluateError> {
         let input = self.parent.forward_diff(input, partial_input)?;
 
         Ok(self.forward(&input)?)
@@ -590,7 +589,7 @@ impl<U,P,OP,D,C,I,PI,const N:usize> ContinueForward for BatchNormalizationLayer<
       <PI as BatchDataType>::Type: Debug + 'static,
       [();N]: TensorSize,
       Self: ForwardAll<Input=I,Output=PI> + PreTrain {
-    fn continue_forward(&self, input: &Self::PartialInput) -> Result<Self::Output, EvaluateError> {
+    fn continue_forward(&self, input: &Self::PartialOutput) -> Result<Self::Output, EvaluateError> {
         let input = self.parent.continue_forward(input)?;
 
         Ok(self.forward(&input)?)

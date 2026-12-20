@@ -276,7 +276,6 @@ impl<U,P,D,I,PI,SO,const N:usize> PartialForward for ScalingLayer<U,P,D,I,PI,SO,
           Self: PreTrain,
           for<'a> <P as Bridge>::RealMapper<'a>: Deref<Target=SO>,
           for<'a> D: Device<U> + DeviceClone<'a,SO> {
-    type PartialInput = <P as PartialForward>::PartialInput;
     type PartialOutput = <P as PartialForward>::PartialOutput;
     type DiffInput = <P as PartialForward>::DiffInput;
 
@@ -284,7 +283,7 @@ impl<U,P,D,I,PI,SO,const N:usize> PartialForward for ScalingLayer<U,P,D,I,PI,SO,
         self.parent.partial_forward(input)
     }
 
-    fn partial_forward_by_diff(&self, input: Self::DiffInput, partial_input:&Self::PartialInput)
+    fn partial_forward_by_diff(&self, input: Self::DiffInput, partial_input:&Self::PartialOutput)
         -> Result<Self::PartialOutput, EvaluateError> {
         self.parent.partial_forward_by_diff(input, partial_input)
     }
@@ -303,7 +302,7 @@ impl<U,P,D,I,PI,SO,const N:usize> ForwardDiff for ScalingLayer<U,P,D,I,PI,SO,N>
       Self: PreTrain,
       for<'a> <P as Bridge>::RealMapper<'a>: Deref<Target=SO>,
       for<'a> D: Device<U> + DeviceClone<'a,SO> {
-    fn forward_diff(&self, input: Self::DiffInput, partial_input:&Self::PartialInput) -> Result<Self::Output, EvaluateError> {
+    fn forward_diff(&self, input: Self::DiffInput, partial_input:&Self::PartialOutput) -> Result<Self::Output, EvaluateError> {
         let input = self.parent.forward_diff(input, partial_input)?;
 
         self.forward(&input)
@@ -322,7 +321,7 @@ impl<U,P,D,I,PI,SO,const N:usize> ContinueForward for ScalingLayer<U,P,D,I,PI,SO
       Self: PreTrain,
       for<'a> <P as Bridge>::RealMapper<'a>: Deref<Target=SO>,
       for<'a> D: Device<U> + DeviceClone<'a,SO> {
-    fn continue_forward(&self, input: &Self::PartialInput) -> Result<Self::Output, EvaluateError> {
+    fn continue_forward(&self, input: &Self::PartialOutput) -> Result<Self::Output, EvaluateError> {
         let input = self.parent.continue_forward(input)?;
 
         self.forward(&input)

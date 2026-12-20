@@ -226,7 +226,6 @@ impl<U,P,D,I,PI,const N:usize> PartialForward for LinearOutputLayer<U,P,D,I,PI,N
           I: Debug + Send + Sync,
           <PI as ToHost<U>>::Output: Debug + 'static,
           for<'a> D: Device<U> + DeviceLinearOutput<'a,U,N,IO=PI> {
-    type PartialInput = <P as PartialForward>::PartialInput;
     type PartialOutput = <P as PartialForward>::PartialOutput;
     type DiffInput = <P as PartialForward>::DiffInput;
 
@@ -234,7 +233,7 @@ impl<U,P,D,I,PI,const N:usize> PartialForward for LinearOutputLayer<U,P,D,I,PI,N
         Ok(self.parent.partial_forward(input)?)
     }
 
-    fn partial_forward_by_diff(&self, input: Self::DiffInput, partial_input: &Self::PartialInput)
+    fn partial_forward_by_diff(&self, input: Self::DiffInput, partial_input: &Self::PartialOutput)
         -> Result<Self::PartialOutput,EvaluateError> {
         Ok(self.parent.partial_forward_by_diff(input,partial_input)?)
     }
@@ -249,7 +248,7 @@ impl<U,P,D,I,PI,const N:usize> ForwardDiff for LinearOutputLayer<U,P,D,I,PI,N>
       I: Debug + Send + Sync,
       <PI as ToHost<U>>::Output: Debug + 'static,
       for<'a> D: Device<U> + DeviceLinearOutput<'a,U,N,IO=PI> {
-    fn forward_diff(&self, input: Self::DiffInput, partial_input: &Self::PartialInput) -> Result<Self::Output, EvaluateError> {
+    fn forward_diff(&self, input: Self::DiffInput, partial_input: &Self::PartialOutput) -> Result<Self::Output, EvaluateError> {
         Ok(self.parent.forward_diff(input,partial_input)?.to_host()?)
     }
 }
@@ -263,7 +262,7 @@ impl<U,P,D,I,PI,const N:usize> ContinueForward for LinearOutputLayer<U,P,D,I,PI,
           I: Debug + Send + Sync,
           <PI as ToHost<U>>::Output: Debug + 'static,
           for<'a> D: Device<U> + DeviceLinearOutput<'a,U,N,IO=PI> {
-    fn continue_forward(&self, input: &Self::PartialInput) -> Result<Self::Output, EvaluateError> {
+    fn continue_forward(&self, input: &Self::PartialOutput) -> Result<Self::Output, EvaluateError> {
         Ok(self.parent.continue_forward(input)?.to_host()?)
     }
 }

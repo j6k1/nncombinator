@@ -237,14 +237,13 @@ impl<U,P,A,DA,I,PI,LI,D,const N:usize> PartialForward for ActivationLayer<U,P,A,
           PI: Debug + BatchDataType + OutputTensorScalar<Scalar=U> + InputTensorScalar<Scalar=U>,
           LI: Debug + BatchDataType+ OutputTensorScalar + 'static,
           I: Debug + Send + Sync {
-    type PartialInput = <P as PartialForward>::PartialInput;
     type PartialOutput = <P as PartialForward>::PartialOutput;
     type DiffInput = <P as PartialForward>::DiffInput;
     fn partial_forward(&self, input: Self::Input) -> Result<Self::PartialOutput, EvaluateError> {
         Ok(self.parent.partial_forward(input)?)
     }
 
-    fn partial_forward_by_diff(&self, input:Self::DiffInput, partial_input:&Self::PartialInput) -> Result<Self::PartialOutput, EvaluateError> {
+    fn partial_forward_by_diff(&self, input:Self::DiffInput, partial_input:&Self::PartialOutput) -> Result<Self::PartialOutput, EvaluateError> {
         Ok(self.parent.partial_forward_by_diff(input, partial_input)?)
     }
 }
@@ -256,7 +255,7 @@ impl<U,P,A,DA,I,PI,LI,D,const N:usize> ForwardDiff for ActivationLayer<U,P,A,DA,
           PI: Debug + BatchDataType + OutputTensorScalar<Scalar=U> + InputTensorScalar<Scalar=U>,
           LI: Debug + BatchDataType + OutputTensorScalar + 'static,
           I: Debug + Send + Sync {
-    fn forward_diff(&self, input: Self::DiffInput, partial_input:&Self::PartialInput) -> Result<Self::Output, EvaluateError> {
+    fn forward_diff(&self, input: Self::DiffInput, partial_input:&Self::PartialOutput) -> Result<Self::Output, EvaluateError> {
         let input = self.parent.forward_diff(input, partial_input)?;
 
         Ok(self.forward(&input)?)
@@ -270,7 +269,7 @@ impl<U,P,A,DA,I,PI,LI,D,const N:usize> ContinueForward for ActivationLayer<U,P,A
       PI: Debug + BatchDataType + OutputTensorScalar<Scalar=U> + InputTensorScalar<Scalar=U>,
       LI: Debug + BatchDataType + OutputTensorScalar + 'static,
       I: Debug + Send + Sync {
-    fn continue_forward<'a>(&self, input: &Self::PartialInput) -> Result<Self::Output, EvaluateError> {
+    fn continue_forward<'a>(&self, input: &Self::PartialOutput) -> Result<Self::Output, EvaluateError> {
         let input = self.parent.continue_forward(input)?;
 
         Ok(self.forward(&input)?)
@@ -806,14 +805,13 @@ impl<U,P,A,I,PI,D,const N:usize> PartialForward for EvaluationActivationLayer<U,
           D: Device<U> + DeviceActivation<U,PI,A,N>,
           PI: Debug + BatchDataType + OutputTensorScalar<Scalar=U> + InputTensorScalar<Scalar=U>,
           I: Debug + Send + Sync {
-    type PartialInput = <P as PartialForward>::PartialInput;
     type PartialOutput = <P as PartialForward>::PartialOutput;
     type DiffInput = <P as PartialForward>::DiffInput;
     fn partial_forward(&self, input: Self::Input) -> Result<Self::PartialOutput, EvaluateError> {
         Ok(self.parent.partial_forward(input)?)
     }
 
-    fn partial_forward_by_diff(&self, input:Self::DiffInput, partial_input:&Self::PartialInput) -> Result<Self::PartialOutput, EvaluateError> {
+    fn partial_forward_by_diff(&self, input:Self::DiffInput, partial_input:&Self::PartialOutput) -> Result<Self::PartialOutput, EvaluateError> {
         Ok(self.parent.partial_forward_by_diff(input, partial_input)?)
     }
 }
@@ -824,7 +822,7 @@ impl<U,P,A,I,PI,D,const N:usize> ForwardDiff for EvaluationActivationLayer<U,P,A
           D: Device<U> + DeviceActivation<U,PI,A,N>,
           PI: Debug + BatchDataType + OutputTensorScalar<Scalar=U> + InputTensorScalar<Scalar=U>,
           I: Debug + Send + Sync {
-    fn forward_diff(&self, input: Self::DiffInput, partial_input:&Self::PartialInput) -> Result<Self::Output, EvaluateError> {
+    fn forward_diff(&self, input: Self::DiffInput, partial_input:&Self::PartialOutput) -> Result<Self::Output, EvaluateError> {
         let input = self.parent.forward_diff(input, partial_input)?;
 
         Ok(self.forward(&input)?)
@@ -837,7 +835,7 @@ impl<U,P,A,I,PI,D,const N:usize> ContinueForward for EvaluationActivationLayer<U
           D: Device<U> + DeviceActivation<U,PI,A,N>,
           PI: Debug + BatchDataType + OutputTensorScalar<Scalar=U> + InputTensorScalar<Scalar=U>,
           I: Debug + Send + Sync {
-    fn continue_forward<'a>(&self, input: &Self::PartialInput) -> Result<Self::Output, EvaluateError> {
+    fn continue_forward<'a>(&self, input: &Self::PartialOutput) -> Result<Self::Output, EvaluateError> {
         let input = self.parent.continue_forward(input)?;
 
         Ok(self.forward(&input)?)

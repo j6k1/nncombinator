@@ -433,7 +433,6 @@ impl<U,O,DI,PO,LI,D> PartialForward for DiffInputLayer<U,O,DI,PO,LI,D>
           LI: Debug,
           D: Device<U> + DeviceInput<U,O>,
           <O as BatchDataType>::Type: Debug + 'static {
-    type PartialInput = Never;
     type PartialOutput = Never;
     type DiffInput = DI;
     /// When implementing diff application,
@@ -446,7 +445,7 @@ impl<U,O,DI,PO,LI,D> PartialForward for DiffInputLayer<U,O,DI,PO,LI,D>
 
     /// When implementing diff application,
     /// do so in a lower-level layer and avoid calling this method of the `DiffInputLayer`.
-    fn partial_forward_by_diff(&self, _: Self::DiffInput, _: &Self::PartialInput)
+    fn partial_forward_by_diff(&self, _: Self::DiffInput, _: &Self::PartialOutput)
         -> Result<Self::PartialOutput, EvaluateError> {
         // Since the argument is an enum type without a variant,
         // it cannot be instantiated, so this code will never be executed.

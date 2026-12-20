@@ -10,7 +10,7 @@ use nncombinator::cuda::{CudaTensor1dPtr, CudaTensor2dPtr, ReadMemory, WriteMemo
 use nncombinator::device::linear::DeviceQuantizedLinearQuantization;
 use nncombinator::device::DeviceGpu;
 use nncombinator::layer::activation::ActivationLayer;
-use nncombinator::layer::input::QuantizedInputLayer;
+use nncombinator::layer::input::QuantizedInputLayerBuilder;
 use nncombinator::layer::linear::QuantizedLinearLayerBuilder;
 use nncombinator::layer::output::LinearOutputLayer;
 use nncombinator::layer::quantization::DequantizeLayerBuilder;
@@ -106,7 +106,7 @@ fn test_gpu_quantized_chain_stage_trace() {
 
     let inputs = class_data(0x9E37_79B9_7F4A_7C15);
 
-    let net: QuantizedInputLayer<i8,Arr<i8,NI>,_,_,127,NI> = QuantizedInputLayer::new(&device).unwrap();
+    let net = QuantizedInputLayerBuilder::<i8,Arr<i8,NI>,127,NI>::new().build(&device).unwrap();
 
     println!("trace input          = {}",show_i8(inputs[0].as_raw_slice()));
 

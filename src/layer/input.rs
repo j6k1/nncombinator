@@ -8,7 +8,7 @@ use crate::device::bridge::DeviceBridge;
 use crate::device::Device;
 use crate::device::input::DeviceInput;
 use crate::device::scale::DeviceScale;
-use crate::error::{ModelLoadError, EvaluateError, PersistenceError, TrainingError};
+use crate::error::{LayerInstantiationError, ModelLoadError, EvaluateError, PersistenceError, TrainingError};
 use crate::layer::{BackwardAll, BatchBackward, BatchDataType, BatchForward, BatchForwardBase, BatchPreTrain, BatchPreTrainBase, BatchSize, ForwardAll, InputTensorScalar, OnStep, InputScale, OutputTensorScalar, PartialForward, PersistProgress, PreTrain, UpdateWeight, InputMax, PreTrainBase, Bridge, BatchBridge, BackwardBase, BatchBackwardBase, BridgeBase, BridgeRepr, BatchBridgeRepr, Quantization};
 use crate::mapper::{BatchIdentityMapper, BatchInternalReprMapper, BatchScalingMapper, IdentityMapper, InternalReprMapper, ScalingMapper};
 use crate::persistence::{Linear, LinearPersistence, Persistence, Specialized, TextFilePersistence, TextRecord};
@@ -306,6 +306,55 @@ impl<U,O,LI,D> BatchBridgeRepr for InputLayer<U,O,LI,D>
         Ok(BatchIdentityMapper::new(input))
     }
 }
+/// Trait for InputLayer instance creation
+pub trait InputLayerInstantiation<U,O,LI,D>
+    where U: Default + Clone + Copy + Debug + Send + Sync + 'static,
+          D: Device<U> {
+    /// Create and return an instance of InputLayer
+    /// # Arguments
+    /// * `device` - Device object used for neural network computation
+    fn instantiation(device:&D) -> Result<InputLayer<U,O,LI,D>,LayerInstantiationError>;
+}
+impl<U,O,LI,D> InputLayerInstantiation<U,O,LI,D> for InputLayer<U,O,LI,D>
+    where U: Default + Clone + Copy + Debug + Send + Sync + 'static,
+          D: Device<U> {
+    /// Create and return an instance of InputLayer
+    /// # Arguments
+    /// * `device` - Device object used for neural network computation
+    fn instantiation(device:&D) -> Result<InputLayer<U,O,LI,D>,LayerInstantiationError> {
+        Ok(InputLayer::new(device))
+    }
+}
+/// Builder for InputLayer instance creation
+pub struct InputLayerBuilder<U,O>
+    where U: Default + Clone + Copy + Debug + Send + Sync + 'static {
+    u:PhantomData<U>,
+    o:PhantomData<O>
+}
+impl<U,O> InputLayerBuilder<U,O>
+    where U: Default + Clone + Copy + Debug + Send + Sync + 'static {
+    /// Create an instance of InputLayerBuilder
+    pub fn new() -> InputLayerBuilder<U,O> {
+        InputLayerBuilder {
+            u:PhantomData::<U>,
+            o:PhantomData::<O>
+        }
+    }
+
+    /// Create an instance of InputLayers
+    /// # Arguments
+    /// * `device` - Device object used for neural network computation
+    ///
+    /// # Errors
+    ///
+    /// This function may return the following errors
+    /// * [`LayerInstantiationError`]
+    pub fn build<LI,D>(&self, device:&D) -> Result<InputLayer<U,O,LI,D>,LayerInstantiationError>
+        where D: Device<U>,
+              InputLayer<U,O,LI,D>: InputLayerInstantiation<U,O,LI,D> {
+        InputLayer::<U,O,LI,D>::instantiation(device)
+    }
+}
 pub struct DiffInputLayer<U,O,DI,PO,LI,D>
     where U: Default + Clone + Copy + Debug + Send + Sync + 'static,
           D: Device<U> {
@@ -550,6 +599,59 @@ impl<U,O,DI,PO,LI,D> BridgeRepr for DiffInputLayer<U,O,DI,PO,LI,D>
 
     fn as_repr<'a>(&'a self, input: &'a <Self as ForwardAll>::Output) -> Result<Self::ReprMapper<'a>,EvaluateError> where Self: 'a {
         Ok(IdentityMapper::new(input))
+    }
+}
+/// Trait for DiffInputLayer instance creation
+pub trait DiffInputLayerInstantiation<U,O,DI,PO,LI,D>
+    where U: Default + Clone + Copy + Debug + Send + Sync + 'static,
+          D: Device<U> {
+    /// Create and return an instance of DiffInputLayer
+    /// # Arguments
+    /// * `device` - Device object used for neural network computation
+    fn instantiation(device:&D) -> Result<DiffInputLayer<U,O,DI,PO,LI,D>,LayerInstantiationError>;
+}
+impl<U,O,DI,PO,LI,D> DiffInputLayerInstantiation<U,O,DI,PO,LI,D> for DiffInputLayer<U,O,DI,PO,LI,D>
+    where U: Default + Clone + Copy + Debug + Send + Sync + 'static,
+          D: Device<U> {
+    /// Create and return an instance of DiffInputLayer
+    /// # Arguments
+    /// * `device` - Device object used for neural network computation
+    fn instantiation(device:&D) -> Result<DiffInputLayer<U,O,DI,PO,LI,D>,LayerInstantiationError> {
+        Ok(DiffInputLayer::new(device))
+    }
+}
+/// Builder for DiffInputLayer instance creation
+pub struct DiffInputLayerBuilder<U,O,DI,PO>
+    where U: Default + Clone + Copy + Debug + Send + Sync + 'static {
+    u:PhantomData<U>,
+    o:PhantomData<O>,
+    di:PhantomData<DI>,
+    po:PhantomData<PO>
+}
+impl<U,O,DI,PO> DiffInputLayerBuilder<U,O,DI,PO>
+    where U: Default + Clone + Copy + Debug + Send + Sync + 'static {
+    /// Create an instance of DiffInputLayerBuilder
+    pub fn new() -> DiffInputLayerBuilder<U,O,DI,PO> {
+        DiffInputLayerBuilder {
+            u:PhantomData::<U>,
+            o:PhantomData::<O>,
+            di:PhantomData::<DI>,
+            po:PhantomData::<PO>
+        }
+    }
+
+    /// Create an instance of DiffInputLayers
+    /// # Arguments
+    /// * `device` - Device object used for neural network computation
+    ///
+    /// # Errors
+    ///
+    /// This function may return the following errors
+    /// * [`LayerInstantiationError`]
+    pub fn build<LI,D>(&self, device:&D) -> Result<DiffInputLayer<U,O,DI,PO,LI,D>,LayerInstantiationError>
+        where D: Device<U>,
+              DiffInputLayer<U,O,DI,PO,LI,D>: DiffInputLayerInstantiation<U,O,DI,PO,LI,D> {
+        DiffInputLayer::<U,O,DI,PO,LI,D>::instantiation(device)
     }
 }
 pub struct QuantizedInputLayer<U,O,LI,D,const M:usize,const N:usize>
@@ -906,5 +1008,71 @@ impl<T,U,O,LI,D,const M: usize,const N:usize> Quantization<T,Linear> for Quantiz
           <O as BatchDataType>::Type: Debug + 'static {
     fn quantization(&mut self, _:&mut T) -> Result<(),TrainingError> {
         Ok(())
+    }
+}
+/// Trait for QuantizedInputLayer instance creation
+pub trait QuantizedInputLayerInstantiation<U,O,LI,D,const M:usize,const N:usize>
+    where U: Default + Clone + Copy + Debug + Send + Sync + 'static,
+          D: Device<U> + DeviceInput<U,O>,
+          O: Debug + BatchDataType + Ones + 'static,
+          <O as BatchDataType>::Type: Debug + 'static {
+    /// Create and return an instance of QuantizedInputLayer
+    /// # Arguments
+    /// * `device` - Device object used for neural network computation
+    fn instantiation(device:&D) -> Result<QuantizedInputLayer<U,O,LI,D,M,N>,LayerInstantiationError>;
+}
+impl<U,O,LI,D,const M: usize,const N:usize> QuantizedInputLayerInstantiation<U,O,LI,D,M,N>
+    for QuantizedInputLayer<U,O,LI,D,M,N>
+    where U: Default + Clone + Copy + Debug + Send + Sync + 'static,
+          D: Device<U> + DeviceInput<U,O>,
+          O: Debug + BatchDataType + Ones + 'static,
+          <O as BatchDataType>::Type: Debug + 'static {
+    /// Create and return an instance of QuantizedInputLayer
+    /// # Arguments
+    /// * `device` - Device object used for neural network computation
+    fn instantiation(device:&D) -> Result<QuantizedInputLayer<U,O,LI,D,M,N>,LayerInstantiationError> {
+        Ok(QuantizedInputLayer {
+            u:PhantomData::<U>,
+            o:PhantomData::<O>,
+            l:PhantomData::<LI>,
+            scale: 1.,
+            device:device.clone()
+        })
+    }
+}
+/// Builder for QuantizedInputLayer instance creation
+pub struct QuantizedInputLayerBuilder<U,O,const M:usize,const N:usize>
+    where U: Default + Clone + Copy + Debug + Send + Sync + 'static {
+    u:PhantomData<U>,
+    o:PhantomData<O>,
+    m:PhantomData<[();M]>,
+    n:PhantomData<[();N]>
+}
+impl<U,O,const M:usize,const N:usize> QuantizedInputLayerBuilder<U,O,M,N>
+    where U: Default + Clone + Copy + Debug + Send + Sync + 'static {
+    /// Create an instance of QuantizedInputLayerBuilder
+    pub fn new() -> QuantizedInputLayerBuilder<U,O,M,N> {
+        QuantizedInputLayerBuilder {
+            u:PhantomData::<U>,
+            o:PhantomData::<O>,
+            m:PhantomData::<[();M]>,
+            n:PhantomData::<[();N]>
+        }
+    }
+
+    /// Create an instance of QuantizedInputLayers
+    /// # Arguments
+    /// * `device` - Device object used for neural network computation
+    ///
+    /// # Errors
+    ///
+    /// This function may return the following errors
+    /// * [`LayerInstantiationError`]
+    pub fn build<LI,D>(&self, device:&D) -> Result<QuantizedInputLayer<U,O,LI,D,M,N>,LayerInstantiationError>
+        where D: Device<U> + DeviceInput<U,O>,
+              O: Debug + BatchDataType + Ones + 'static,
+              <O as BatchDataType>::Type: Debug + 'static,
+              QuantizedInputLayer<U,O,LI,D,M,N>: QuantizedInputLayerInstantiation<U,O,LI,D,M,N> {
+        QuantizedInputLayer::<U,O,LI,D,M,N>::instantiation(device)
     }
 }

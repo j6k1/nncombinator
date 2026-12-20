@@ -18,7 +18,7 @@ use nncombinator::layer::activation::ActivationLayer;
 use nncombinator::layer::batchnormalization::BatchNormalizationLayerBuilder;
 use nncombinator::layer::bias::BiasLayerBuilder;
 use nncombinator::layer::bridge::{BridgeLayerBuilder};
-use nncombinator::layer::input::{InputLayer};
+use nncombinator::layer::input::{InputLayerBuilder};
 use nncombinator::layer::linear::{LinearLayerBuilder};
 use nncombinator::layer::logging::LoggingLayer;
 use nncombinator::layer::output::LinearOutputLayer;
@@ -462,7 +462,7 @@ fn test_mnist_for_cpu_with_persistence() {
 
     let device = DeviceCpu::new().unwrap();
 
-    let net:InputLayer<f32,Arr<f32,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -570,7 +570,7 @@ fn test_mnist_for_cpu_with_persistence() {
 
     p.save(&nn_path).unwrap();
 
-    let net:InputLayer<f32,Arr<f32,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -670,7 +670,7 @@ fn test_mnist_for_cpu_with_text_persistence() {
 
     let device = DeviceCpu::new().unwrap();
 
-    let net:InputLayer<f32,Arr<f32,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -778,7 +778,7 @@ fn test_mnist_for_cpu_with_text_persistence() {
 
     p.save(&nn_path).unwrap();
 
-    let net:InputLayer<f32,Arr<f32,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -1490,7 +1490,7 @@ fn test_cpu_with_persist_progress_all_layears() {
 
     let device = DeviceCpu::new().unwrap();
 
-    let net:InputLayer<f32,Arr<f32,32>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,32>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -1543,7 +1543,7 @@ fn test_cpu_with_persist_progress_all_layears() {
 
     p.save(&nn_path).unwrap();
 
-    let net:InputLayer<f32,Arr<f32,32>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,32>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -1604,7 +1604,7 @@ fn test_cpu_with_persist_to_text_progress_all_layears() {
 
     let device = DeviceCpu::new().unwrap();
 
-    let net:InputLayer<f32,Arr<f32,32>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,32>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -1681,7 +1681,7 @@ fn test_cpu_with_persist_to_text_progress_all_layears() {
 
     p.save(&nn_path).unwrap();
 
-    let net:InputLayer<f32,Arr<f32,32>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,32>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -1742,7 +1742,7 @@ fn test_cpu_with_persist_progress_all_optimizers() {
 
     let device = DeviceCpu::new().unwrap();
 
-    let net:InputLayer<f32,Arr<f32,32>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,32>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -1825,7 +1825,7 @@ fn test_cpu_with_persist_progress_all_optimizers() {
 
     p.save(&nn_path).unwrap();
 
-    let net:InputLayer<f32,Arr<f32,32>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,32>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -1916,7 +1916,7 @@ fn test_cpu_with_persist_to_text_progress_all_optimizers() {
 
     let device = DeviceCpu::new().unwrap();
 
-    let net:InputLayer<f32,Arr<f32,32>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,32>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -2001,7 +2001,7 @@ fn test_cpu_with_persist_to_text_progress_all_optimizers() {
 
     p.save(&nn_path).unwrap();
 
-    let net:InputLayer<f32,Arr<f32,32>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,32>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 

@@ -29,7 +29,7 @@ use nncombinator::layer::activation::ActivationLayer;
 #[allow(unused)]
 use nncombinator::layer::{AddLayer, BatchTrain, Train};
 #[allow(unused)]
-use nncombinator::layer::input::InputLayer;
+use nncombinator::layer::input::InputLayerBuilder;
 #[allow(unused)]
 use nncombinator::layer::linear::LinearLayerBuilder;
 #[allow(unused)]
@@ -59,7 +59,7 @@ fn test_logger() {
 
     let device = DeviceGpu::new(memory_pool).unwrap();
 
-    let net:InputLayer<f32,Arr<f32,14>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,14>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 

@@ -43,7 +43,7 @@ use nncombinator::device::{DeviceGpu};
 use nncombinator::device::{DeviceCpu, DeviceSimd};
 use nncombinator::layer::{AddLayer, BatchForward, BatchTrain, ForwardAll, ForwardDiff, PartialForward, ContinueForward, Train};
 use nncombinator::layer::activation::ActivationLayer;
-use nncombinator::layer::input::{DiffInputLayer, InputLayer};
+use nncombinator::layer::input::{DiffInputLayerBuilder, InputLayerBuilder};
 use nncombinator::layer::linear::{DiffLinearLayerBuilder, LinearLayerBuilder};
 use nncombinator::layer::output::LinearOutputLayer;
 use nncombinator::lossfunction::{CrossEntropy, CrossEntropyMulticlass, Mse};
@@ -68,7 +68,7 @@ fn test_mnist_for_cpu() {
 
     let device = DeviceCpu::new().unwrap();
 
-    let net:InputLayer<f32,Arr<f32,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -244,7 +244,7 @@ fn test_fashion_mnist_for_cpu() {
 
     let device = DeviceCpu::new().unwrap();
 
-    let net:InputLayer<f32,Arr<f32,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -406,7 +406,7 @@ fn test_mnist_for_gpu() {
 
     let device = DeviceGpu::new(memory_pool).unwrap();
 
-    let net:InputLayer<f32,Arr<f32,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -595,7 +595,7 @@ fn test_mnist_for_gpu_double() {
 
     let device = DeviceGpu::new(memory_pool).unwrap();
 
-    let net:InputLayer<f64,Arr<f64,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f64,Arr<f64,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -758,7 +758,7 @@ fn test_mnist_for_gpu_adam() {
 
     let device = DeviceGpu::new(memory_pool).unwrap();
 
-    let net:InputLayer<f32,Arr<f32,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -923,7 +923,7 @@ fn test_mnist_for_gpu_adamw() {
 
     let device = DeviceGpu::new(memory_pool).unwrap();
 
-    let net:InputLayer<f32,Arr<f32,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -1088,7 +1088,7 @@ fn test_fashion_mnist_for_gpu() {
 
     let device = DeviceGpu::new(memory_pool).unwrap();
 
-    let net:InputLayer<f32,Arr<f32,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -1258,7 +1258,7 @@ fn test_fashion_mnist_for_gpu_double() {
 
     let device = DeviceGpu::new(memory_pool).unwrap();
 
-    let net:InputLayer<f64,Arr<f64,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f64,Arr<f64,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -1416,7 +1416,7 @@ fn test_weather() {
 
     let device = DeviceCpu::new().unwrap();
 
-    let net:InputLayer<f32,Arr<f32,14>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,14>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -1580,7 +1580,7 @@ fn test_weather_by_forward_diff() {
 
     let device = DeviceCpu::new().unwrap();
 
-    let net:DiffInputLayer<f32,Arr<f32,14>,DiffArr<f32,14>,Arr<f32,100>,_,_> = DiffInputLayer::new(&device);
+    let net = DiffInputLayerBuilder::<f32,Arr<f32,14>,DiffArr<f32,14>,Arr<f32,100>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -1820,7 +1820,7 @@ fn test_weather_batch_train() {
 
     let device = DeviceCpu::new().unwrap();
 
-    let net:InputLayer<f32,Arr<f32,14>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,14>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -2008,7 +2008,7 @@ fn test_weather_batch_train_for_gpu() {
 
     let device = DeviceGpu::new(memory_pool).unwrap();
 
-    let net:InputLayer<f32,Arr<f32,14>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,14>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -2196,7 +2196,7 @@ fn test_weather_batch_train_for_gpu_double() {
 
     let device = DeviceGpu::new(memory_pool).unwrap();
 
-    let net:InputLayer<f64,Arr<f64,14>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f64,Arr<f64,14>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -2380,7 +2380,7 @@ fn test_penguins() {
 
     let device = DeviceCpu::new().unwrap();
 
-    let net:InputLayer<f32,Arr<f32,6>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,6>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -2599,7 +2599,7 @@ fn test_penguins_for_gpu() {
 
     let device = DeviceGpu::new(memory_pool).unwrap();
 
-    let net:InputLayer<f32,Arr<f32,6>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,6>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -2817,7 +2817,7 @@ fn test_weather_for_gpu() {
 
     let device = DeviceGpu::new(&SHARED_MEMORY_POOL.clone()).unwrap();
 
-    let net:InputLayer<f32,Arr<f32,14>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,14>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -2984,7 +2984,7 @@ fn test_weather_by_forward_diff_for_gpu() {
 
     type A = MemoryPoolAllocator<DeviceAlloc>;
 
-    let net:DiffInputLayer<f32,Arr<f32,14>,DiffArr<f32,14>,CudaTensor1dPtr<f32,A,100>,_,_> = DiffInputLayer::new(&device);
+    let net = DiffInputLayerBuilder::<f32,Arr<f32,14>,DiffArr<f32,14>,CudaTensor1dPtr<f32,A,100>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -3183,7 +3183,7 @@ fn test_weather_by_forward_diff_for_gpu_for_continue_forward() {
 
     type A = MemoryPoolAllocator<DeviceAlloc>;
 
-    let net:DiffInputLayer<f32,Arr<f32,14>,DiffArr<f32,14>,CudaTensor1dPtr<f32,A,100>,_,_> = DiffInputLayer::new(&device);
+    let net = DiffInputLayerBuilder::<f32,Arr<f32,14>,DiffArr<f32,14>,CudaTensor1dPtr<f32,A,100>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -3408,7 +3408,7 @@ fn test_penguins_for_gpu_double() {
 
     let device = DeviceGpu::new(memory_pool).unwrap();
 
-    let net:InputLayer<f64,Arr<f64,6>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f64,Arr<f64,6>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -3626,7 +3626,7 @@ fn test_weather_for_gpu_double() {
 
     let device = DeviceGpu::new(&SHARED_MEMORY_POOL.clone()).unwrap();
 
-    let net:InputLayer<f64,Arr<f64,14>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f64,Arr<f64,14>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -3792,7 +3792,7 @@ fn test_weather_by_forward_diff_for_gpu_double() {
     let device = DeviceGpu::new(&SHARED_MEMORY_POOL.clone()).unwrap();
 
     type A = MemoryPoolAllocator<DeviceAlloc>;
-    let net:DiffInputLayer<f64,Arr<f64,14>,DiffArr<f64,14>,CudaTensor1dPtr<f64,A,100>,_,_> = DiffInputLayer::new(&device);
+    let net = DiffInputLayerBuilder::<f64,Arr<f64,14>,DiffArr<f64,14>,CudaTensor1dPtr<f64,A,100>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -3989,7 +3989,7 @@ fn test_mnist_sigmoid_and_crossentropy() {
 
     let device = DeviceCpu::new().unwrap();
 
-    let net:InputLayer<f32,Arr<f32,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -4149,7 +4149,7 @@ fn test_mnist_sigmoid_and_crossentropy_for_gpu() {
 
     let device = DeviceGpu::new(memory_pool).unwrap();
 
-    let net:InputLayer<f32,Arr<f32,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -4306,7 +4306,7 @@ fn test_mnist_tanh_and_relu_and_mse() {
 
     let device = DeviceCpu::new().unwrap();
 
-    let net:InputLayer<f32,Arr<f32,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -4466,7 +4466,7 @@ fn test_mnist_tanh_and_relu_and_mse_for_gpu() {
 
     let device = DeviceGpu::new(memory_pool).unwrap();
 
-    let net:InputLayer<f32,Arr<f32,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -4623,7 +4623,7 @@ fn test_mnist_tanh_and_swish_and_mse() {
 
     let device = DeviceCpu::new().unwrap();
 
-    let net:InputLayer<f32,Arr<f32,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -4782,7 +4782,7 @@ fn test_mnist_tanh_and_swish_and_mse_for_gpu() {
 
     let device = DeviceGpu::new(memory_pool).unwrap();
 
-    let net:InputLayer<f32,Arr<f32,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -4942,7 +4942,7 @@ fn test_fashion_mnist_for_gpu_with_local_allocator() {
 
     let device = DeviceGpu::new(&allocator).unwrap();
 
-    let net:InputLayer<f32,Arr<f32,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -5108,7 +5108,7 @@ fn test_weather_by_forward_diff_in_thread() {
 
     let device = DeviceCpu::new().unwrap();
 
-    let net:DiffInputLayer<f32,Arr<f32,14>,DiffArr<f32,14>,Arr<f32,100>,_,_> = DiffInputLayer::new(&device);
+    let net = DiffInputLayerBuilder::<f32,Arr<f32,14>,DiffArr<f32,14>,Arr<f32,100>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -5354,7 +5354,7 @@ fn test_weather_by_forward_diff_for_continue_forward() {
 
     let device = DeviceCpu::new().unwrap();
 
-    let net:DiffInputLayer<f32,Arr<f32,14>,DiffArr<f32,14>,Arr<f32,100>,_,_> = DiffInputLayer::new(&device);
+    let net = DiffInputLayerBuilder::<f32,Arr<f32,14>,DiffArr<f32,14>,Arr<f32,100>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -5594,7 +5594,7 @@ fn test_fashion_mnist_for_gpu_with_leaky_relu() {
 
     let device = DeviceGpu::new(memory_pool).unwrap();
 
-    let net:InputLayer<f32,Arr<f32,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -5761,7 +5761,7 @@ fn test_mnist_for_cpu_with_leaky_relu() {
 
     let device = DeviceCpu::new().unwrap();
 
-    let net:InputLayer<f32,Arr<f32,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -5921,7 +5921,7 @@ fn test_mnist_for_cpu_with_clipped_relu() {
 
     let device = DeviceCpu::new().unwrap();
 
-    let net:InputLayer<f32,Arr<f32,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -6084,7 +6084,7 @@ fn test_mnist_for_gpu_with_clipped_relu() {
 
     let device = DeviceGpu::new(memory_pool).unwrap();
 
-    let net:InputLayer<f32,Arr<f32,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -6245,7 +6245,7 @@ fn test_mnist_for_simd() {
     let device = DeviceCpu::new().unwrap();
     let device_simd = DeviceSimd::new(AutoSelect::new().unwrap()).unwrap();
 
-    let net:InputLayer<f32,Arr<f32,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 

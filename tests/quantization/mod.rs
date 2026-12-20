@@ -17,7 +17,7 @@ use nncombinator::device::{DeviceCpu, DeviceSimd};
 use nncombinator::device::DeviceGpu;
 use nncombinator::layer::activation::{ActivationLayer, EvaluationActivationLayer};
 use nncombinator::layer::{AddLayer, BatchForward, BatchTrain, ForwardAll, Quantization};
-use nncombinator::layer::input::{QuantizedInputLayer};
+use nncombinator::layer::input::{QuantizedInputLayerBuilder};
 use nncombinator::layer::linear::{QuantizedEvaluationLinearLayerBuilder, QuantizedLinearLayerBuilder};
 use nncombinator::layer::output::LinearOutputLayer;
 use nncombinator::layer::quantization::DequantizeLayerBuilder;
@@ -38,7 +38,7 @@ fn test_mnist_for_quantization_cpu() {
 
     let device = DeviceCpu::new().unwrap();
 
-    let net:QuantizedInputLayer<i8,Arr<i8,{ 28*28 }>,_,_,127,{ 28*28 }> = QuantizedInputLayer::new(&device).unwrap();
+    let net = QuantizedInputLayerBuilder::<i8,Arr<i8,{ 28*28 }>,127,{ 28*28 }>::new().build(&device).unwrap();
 
     let optimizer_builder = AdamWBuilder::new(&device).lr(0.0001).weight_decay(0.00001);
 
@@ -288,7 +288,7 @@ fn test_mnist_for_quantization_cpu_for_simd() {
     let device = DeviceCpu::new().unwrap();
     let device_simd = DeviceSimd::new(AutoSelect::new().unwrap()).unwrap();
 
-    let net:QuantizedInputLayer<i8,Arr<i8,{ 28*28 }>,_,_,127,{ 28*28 }> = QuantizedInputLayer::new(&device_simd).unwrap();
+    let net = QuantizedInputLayerBuilder::<i8,Arr<i8,{ 28*28 }>,127,{ 28*28 }>::new().build(&device_simd).unwrap();
 
     let optimizer_builder = AdamWBuilder::new(&device_simd).lr(0.0001).weight_decay(0.00001);
 
@@ -541,7 +541,7 @@ fn test_mnist_for_evaluation_quantization_cpu_for_simd() {
     let device = DeviceCpu::new().unwrap();
     let device_simd = DeviceSimd::new(AutoSelect::new().unwrap()).unwrap();
 
-    let net:QuantizedInputLayer<i8,Arr<i8,{ 28*28 }>,Arr<f32,{ 28*28 }>,_,127,{ 28*28 }> = QuantizedInputLayer::new(&device_simd).unwrap();
+    let net = QuantizedInputLayerBuilder::<i8,Arr<i8,{ 28*28 }>,127,{ 28*28 }>::new().build::<Arr<f32,{ 28*28 }>, _>(&device_simd).unwrap();
 
     let mut net = net.add_layer(|l| {
         QuantizedEvaluationLinearLayerBuilder::<i8,i8,Arr<f32,512>,{ 28*28 },512>::new().build(l,&device_simd).unwrap()
@@ -639,7 +639,7 @@ fn test_mnist_for_quantization_gpu() {
 
     let device = DeviceGpu::new(memory_pool).unwrap();
 
-    let net:QuantizedInputLayer<i8,Arr<i8,{ 28*28 }>,_,_,127,{ 28*28 }> = QuantizedInputLayer::new(&device).unwrap();
+    let net = QuantizedInputLayerBuilder::<i8,Arr<i8,{ 28*28 }>,127,{ 28*28 }>::new().build(&device).unwrap();
 
     let optimizer_builder = AdamWBuilder::new(&device).lr(0.0001).weight_decay(0.00001);
 

@@ -9,7 +9,7 @@ use nncombinator::cuda::allocator::{DeviceAlloc, MemoryPoolAllocator};
 use nncombinator::cuda::CudaTensor1dPtr;
 use nncombinator::device::DeviceGpu;
 use nncombinator::layer::activation::ActivationLayer;
-use nncombinator::layer::input::QuantizedInputLayer;
+use nncombinator::layer::input::QuantizedInputLayerBuilder;
 use nncombinator::layer::linear::QuantizedLinearLayerBuilder;
 use nncombinator::layer::output::LinearOutputLayer;
 use nncombinator::layer::quantization::DequantizeLayerBuilder;
@@ -88,7 +88,7 @@ fn test_gpu_quantized_training_end_to_end() {
     let n1 = Normal::<f32>::new(0.0, (2f32/(NI as f32)).sqrt()).unwrap();
     let n2 = Normal::<f32>::new(0.0, (2f32/(H1 as f32)).sqrt()).unwrap();
 
-    let net: QuantizedInputLayer<i8,Arr<i8,NI>,_,_,127,NI> = QuantizedInputLayer::new(&device).unwrap();
+    let net = QuantizedInputLayerBuilder::<i8,Arr<i8,NI>,127,NI>::new().build(&device).unwrap();
 
     let optimizer_builder = AdamWBuilder::new(&device).lr(0.005).weight_decay(0.00001);
 

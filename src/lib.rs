@@ -180,7 +180,7 @@ mod tests {
     use crate::device::DeviceCpu;
     use crate::layer::{AddLayer, TryAddLayer};
     use crate::layer::activation::{EvaluationActivationLayer};
-    use crate::layer::input::InputLayer;
+    use crate::layer::input::InputLayerBuilder;
     use crate::layer::linear::{LinearLayerBuilder};
     use crate::layer::output::LinearOutputLayer;
     use crate::optimizer::SGDBuilder;
@@ -188,7 +188,7 @@ mod tests {
     #[test]
     fn build_layers() {
         let device = DeviceCpu::new().unwrap();
-        let i:InputLayer<f32,Arr<f32,4>,_,_> = InputLayer::new(&device);
+        let i = InputLayerBuilder::<f32,Arr<f32,4>>::new().build(&device).unwrap();
         let optimizer_builder = SGDBuilder::new(&device).lr(0.01);
 
         let _l = i.add_layer(|l| LinearLayerBuilder::<4,1>::new().build(l,&device, || 1., || 0.,&optimizer_builder).unwrap());
@@ -197,7 +197,7 @@ mod tests {
     #[test]
     fn build_train_layers() {
         let device = DeviceCpu::new().unwrap();
-        let i:InputLayer<f32,Arr<f32,4>,_,_> = InputLayer::new(&device);
+        let i = InputLayerBuilder::<f32,Arr<f32,4>>::new().build(&device).unwrap();
         let optimizer_builder = SGDBuilder::new(&device).lr(0.01);
 
         let _l = i.add_layer(|l| {

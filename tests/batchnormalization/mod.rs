@@ -16,7 +16,7 @@ use nncombinator::device::{DeviceCpu};
 use nncombinator::layer::{AddLayer, BatchForward, BatchTrain, ForwardAll};
 use nncombinator::layer::activation::ActivationLayer;
 use nncombinator::layer::batchnormalization::{BatchNormalizationLayerBuilder};
-use nncombinator::layer::input::InputLayer;
+use nncombinator::layer::input::InputLayerBuilder;
 use nncombinator::layer::linear::LinearLayerBuilder;
 use nncombinator::layer::output::LinearOutputLayer;
 use nncombinator::lossfunction::CrossEntropyMulticlass;
@@ -36,7 +36,7 @@ fn test_mnist_batch_norm() {
 
     let device = DeviceCpu::new().unwrap();
 
-    let net:InputLayer<f32,Arr<f32,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -302,7 +302,7 @@ fn test_fashion_mnist_batch_norm() {
 
     let device = DeviceCpu::new().unwrap();
 
-    let net:InputLayer<f32,Arr<f32,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -467,7 +467,7 @@ fn test_mnist_batch_norm_double() {
 
     let device = DeviceCpu::new().unwrap();
 
-    let net:InputLayer<f64,Arr<f64,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f64,Arr<f64,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -633,7 +633,7 @@ fn test_fashion_mnist_batch_norm_double() {
 
     let device = DeviceCpu::new().unwrap();
 
-    let net:InputLayer<f64,Arr<f64,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f64,Arr<f64,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -803,7 +803,7 @@ fn test_mnist_batch_norm_for_gpu() {
 
     assert_device::<f32,Arr<f32,{ 28*28 }>,_>(&device);
 
-    let net:InputLayer<f32,Arr<f32,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -1054,7 +1054,7 @@ fn test_fashion_mnist_batch_norm_for_gpu() {
 
     let device = DeviceGpu::new(memory_pool).unwrap();
 
-    let net:InputLayer<f32,Arr<f32,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f32,Arr<f32,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -1222,7 +1222,7 @@ fn test_mnist_batch_norm_for_gpu_double() {
 
     let device = DeviceGpu::new(memory_pool).unwrap();
 
-    let net:InputLayer<f64,Arr<f64,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f64,Arr<f64,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 
@@ -1391,7 +1391,7 @@ fn test_fashion_mnist_batch_norm_for_gpu_double() {
 
     let device = DeviceGpu::new(memory_pool).unwrap();
 
-    let net:InputLayer<f64,Arr<f64,{ 28*28 }>,_,_> = InputLayer::new(&device);
+    let net = InputLayerBuilder::<f64,Arr<f64,{ 28*28 }>>::new().build(&device).unwrap();
 
     let rnd = rnd_base.clone();
 

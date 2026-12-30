@@ -505,11 +505,11 @@ impl<U,P,D,I,PI,const N:usize> PersistProgress<TextFilePersistence,Specialized> 
     fn load_progress(&mut self, persistence: &mut TextFilePersistence) -> Result<(),TrainingError> {
         self.parent.load_progress(persistence)?;
         let step_count:u64 = persistence.read()?;
-        self.step_count = step_count as usize;
+
         let frequently_steps:u64 = persistence.read()?;
         self.frequently_steps = frequently_steps as usize;
 
-        for _ in 0..self.step_count {
+        for _ in 0..step_count {
             self.step()?;
         }
 
@@ -545,12 +545,10 @@ impl<T,U,P,D,I,PI,const N:usize> PersistProgress<T,Linear> for LinearOutputLayer
         self.parent.load_progress(persistence)?;
         let step_count:u64 = persistence.read()?;
 
-        self.step_count = step_count as usize;
-
         let frequently_steps:u64 = persistence.read()?;
         self.frequently_steps = frequently_steps as usize;
 
-        for _ in 0..self.step_count {
+        for _ in 0..step_count {
             self.step()?;
         }
 
